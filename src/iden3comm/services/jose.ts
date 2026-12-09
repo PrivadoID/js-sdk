@@ -8,6 +8,7 @@ import {
   GeneralJWE,
   JWEHeaderParameters
 } from 'jose';
+import canonicalize from 'canonicalize';
 import { VerificationMethodType } from '../constants';
 
 export type JoseParams = {
@@ -79,25 +80,8 @@ export class JoseService {
   ) => {
     const cleaned = { ...recipientHeader };
     for (const [key, value] of Object.entries(protectedHeader)) {
-      if (isEqualJSONValue(cleaned[key], value)) delete cleaned[key];
+      if (canonicalize(cleaned[key]) === canonicalize(value)) delete cleaned[key];
     }
     return cleaned;
   };
 }
-
-const isEqualJSONValue = (a: unknown, b: unknown): boolean => {
-  if (a === b) return true;
-  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false;
-  if (Array.isArray(a) !== Array.isArray(b)) return false;
-  const aRecord = a as Record<string, unknown>;
-  const bRecord = b as Record<string, unknown>;
-  const aKeys = Object.keys(aRecord);
-  return (
-    aKeys.length === Object.keys(bRecord).length &&
-    aKeys.every(
-      (key) =>
-        Object.prototype.hasOwnProperty.call(bRecord, key) &&
-        isEqualJSONValue(aRecord[key], bRecord[key])
-    )
-  );
-};
