@@ -8,6 +8,7 @@ import {
   GeneralJWE,
   JWEHeaderParameters
 } from 'jose';
+import canonicalize from 'canonicalize';
 import { VerificationMethodType } from '../constants';
 
 export type JoseParams = {
@@ -69,13 +70,17 @@ export class JoseService {
     return generalDecrypt(data as GeneralJWE, getKey);
   }
 
+  // Some encoders (e.g. iden3comm's Go jwe.Encrypt) repeat protected header parameters,
+  // including object-valued ones like epk, in the per-recipient header. jose requires the
+  // two to be disjoint, so drop parameters whose values are equal. Differing values are
+  // kept, so jose still rejects a per-recipient header that contradicts the protected one.
   private removeDuplicates = (
     protectedHeader: Record<string, unknown>,
     recipientHeader: Record<string, unknown>
   ) => {
     const cleaned = { ...recipientHeader };
     for (const [key, value] of Object.entries(protectedHeader)) {
-      if (cleaned[key] === value) delete cleaned[key];
+      if (canonicalize(cleaned[key]) === canonicalize(value)) delete cleaned[key];
     }
     return cleaned;
   };
