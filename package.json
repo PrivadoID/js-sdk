@@ -44,6 +44,11 @@
   "devDependencies": {
     "@cspell/eslint-plugin": "8.19.4",
     "@iden3/eslint-config": "https://github.com/iden3/eslint-config",
+    "@iden3/js-crypto": "file:../../iden3/js-crypto",
+    "@iden3/js-iden3-core": "file:../../iden3/js-iden3-core",
+    "@iden3/js-jsonld-merklization": "file:../../iden3/js-jsonld-merklization",
+    "@iden3/js-jwz": "file:../../iden3/js-jwz",
+    "@iden3/js-merkletree": "file:../../iden3/js-merkletree",
     "@solana/spl-token": "0.1.8",
     "@typechain/ethers-v6": "0.5.1",
     "@types/jsonld": "1.5.15",
@@ -60,11 +65,11 @@
     "vitest": "4.0.15"
   },
   "peerDependencies": {
-    "@iden3/js-crypto": "1.3.2",
-    "@iden3/js-iden3-core": "1.8.0",
-    "@iden3/js-jsonld-merklization": "1.7.2",
-    "@iden3/js-jwz": "1.12.2",
-    "@iden3/js-merkletree": "1.5.1",
+    "@iden3/js-crypto": "1.4.0",
+    "@iden3/js-iden3-core": "1.9.0",
+    "@iden3/js-jsonld-merklization": "1.8.0",
+    "@iden3/js-jwz": "1.15.0",
+    "@iden3/js-merkletree": "1.6.0",
     "ffjavascript": "0.3.1",
     "rfc4648": "1.5.4",
     "snarkjs": "0.7.5"
