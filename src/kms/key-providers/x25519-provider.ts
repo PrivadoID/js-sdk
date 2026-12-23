@@ -1,7 +1,7 @@
 import { IKeyProvider } from '../kms';
 import { AbstractPrivateKeyStore, KmsKeyId, KmsKeyType } from '../store';
 import * as providerHelpers from '../provider-helpers';
-import { x25519 } from '@noble/curves/ed25519';
+import { x25519 } from '@noble/curves/ed25519.js';
 import { base64UrlToBytes, bytesToBase64url, bytesToHex } from '../../utils';
 
 const X25519_KEY_LENGTH = 32;
