@@ -281,7 +281,10 @@ export class InputGenerator {
     const gistProof = toGISTProof(stateProof);
 
     const authInputs = new AuthV3Inputs(); // works for both v3 and v2
-    if (proofReq.circuitId === CircuitId.AuthV3_8_32) {
+    if (
+      proofReq.circuitId === CircuitId.AuthV3_8_32 ||
+      proofReq.circuitId === CircuitId.AuthV4_8_32
+    ) {
       authInputs.mtLevel = 8;
       authInputs.mtLevelOnChain = 32;
     }

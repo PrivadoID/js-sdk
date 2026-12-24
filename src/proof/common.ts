@@ -448,5 +448,11 @@ const transformExistsValue = (value: unknown): bigint[] => {
 };
 
 export const isAuthCircuit = (circuitId: CircuitId): boolean => {
-  return [CircuitId.AuthV2, CircuitId.AuthV3, CircuitId.AuthV3_8_32].includes(circuitId);
+  return [
+    CircuitId.AuthV2,
+    CircuitId.AuthV3,
+    CircuitId.AuthV3_8_32,
+    CircuitId.AuthV4,
+    CircuitId.AuthV4_8_32
+  ].includes(circuitId);
 };

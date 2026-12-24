@@ -199,6 +199,21 @@ describe('v4 identity', () => {
     }
   });
 
+  it('creates a bls12381 identity whose jubjub coordinates exceed the bn254 modulus', async () => {
+    // 'overseed-0': x and y are both >= the BN254 modulus. createAuthCoreClaim used to range
+    // check the slots against Constants.Q and threw "Slot IndexA not in field".
+    const seed = byteEncoder.encode('overseed-0'.padEnd(32, 'x'));
+    const { did, credential } = await idWallet.createIdentity({ ...opts, seed, curve: BLS12381 });
+    const [x, y] = JUBJUB_BLS12381.xy(
+      JUBJUB_BLS12381.publicKeyFromHex(
+        await kms.publicKey(await getKMSIdByAuthCredential(credential, BLS12381))
+      )
+    );
+    expect(x).toBeGreaterThanOrEqual(BN254.modulus);
+    expect(y).toBeGreaterThanOrEqual(BN254.modulus);
+    expect(did.string()).toMatch(/^did:iden3:/);
+  });
+
   it('gives a different DID than the same seed on bn254', async () => {
     const a = await idWallet.createIdentity({ ...opts, seed: SEED, curve: BN254 });
 

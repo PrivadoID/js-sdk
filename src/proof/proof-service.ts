@@ -662,7 +662,9 @@ export class ProofService implements IProofService {
     if (
       circuitId !== CircuitId.AuthV2 &&
       circuitId !== CircuitId.AuthV3 &&
-      circuitId !== CircuitId.AuthV3_8_32
+      circuitId !== CircuitId.AuthV3_8_32 &&
+      circuitId !== CircuitId.AuthV4 &&
+      circuitId !== CircuitId.AuthV4_8_32
     ) {
       throw new Error('CircuitId is not supported');
     }
@@ -713,7 +715,9 @@ export class ProofService implements IProofService {
     if (
       circuitId !== CircuitId.AuthV2 &&
       circuitId !== CircuitId.AuthV3 &&
-      circuitId !== CircuitId.AuthV3_8_32
+      circuitId !== CircuitId.AuthV3_8_32 &&
+      circuitId !== CircuitId.AuthV4 &&
+      circuitId !== CircuitId.AuthV4_8_32
     ) {
       throw new Error(`CircuitId is not supported ${circuitId}`);
     }

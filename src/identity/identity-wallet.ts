@@ -6,6 +6,7 @@ import {
   KMS,
   KmsKeyId,
   KmsKeyType,
+  claimHiHv,
   poseidonForCurve
 } from '../kms';
 import {
@@ -615,7 +616,7 @@ export class IdentityWallet implements IIdentityWallet {
 
     const authClaim = Claim.newClaim(
       schemaHash,
-      ClaimOptions.withIndexDataInts(x, y),
+      ClaimOptions.withIndexDataInts(x, y, curve.modulus),
       ClaimOptions.withRevocationNonce(BigInt(0))
     );
     authClaim.setRevocationNonce(BigInt(revNonce));
@@ -687,7 +688,7 @@ export class IdentityWallet implements IIdentityWallet {
 
     const { authClaim, pubKey } = await this.createAuthCoreClaim(revNonce, opts.seed, curve);
 
-    const { hi, hv } = authClaim.hiHv();
+    const { hi, hv } = claimHiHv(authClaim, curve);
     await this._storage.mt.addToMerkleTree(tmpIdentifier, MerkleTreeType.Claims, hi, hv);
 
     const claimsTree = await this._storage.mt.getMerkleTreeByIdentifierAndType(
@@ -704,7 +705,7 @@ export class IdentityWallet implements IIdentityWallet {
       opts.blockchain || Blockchain.Polygon,
       opts.networkId || NetworkId.Amoy
     );
-    const identifier = Id.idGenesisFromIdenState(didType, currentState.bigInt());
+    const identifier = Id.idGenesisFromIdenState(didType, currentState.bigInt(), curve.modulus);
     const did = DID.parseFromId(identifier);
 
     await this._storage.mt.bindMerkleTreeToNewIdentifier(tmpIdentifier, did.string());
@@ -768,7 +769,7 @@ export class IdentityWallet implements IIdentityWallet {
       curve
     );
 
-    const index = authClaim.hIndex();
+    const index = hi;
     const { proof } = await claimsTree.generateProof(index, ctr);
 
     const mtpProof: Iden3SparseMerkleTreeProof = new Iden3SparseMerkleTreeProof({
@@ -1035,8 +1036,10 @@ export class IdentityWallet implements IIdentityWallet {
     const claimsRoot = await treesModel.claimsTree.root();
     const rootOfRoots = await treesModel.rootsTree.root();
     const revocationRoot = await treesModel.revocationTree.root();
+    // the claim is hashed in the field its tree hashes in
+    const { hi } = claimHiHv(coreClaim, curveFromName(claimsTree.curve.name));
     const { proof } = await claimsTree.generateProof(
-      coreClaim.hIndex(),
+      hi,
       treeState ? treeState.claimsRoot : claimsRoot
     );
 
@@ -1180,10 +1183,9 @@ export class IdentityWallet implements IIdentityWallet {
 
     const coreClaim = await credential.toCoreClaim(coreClaimOpts);
 
-    const { hi, hv } = coreClaim.hiHv();
-
     // the issuer's trees record the curve they hash in; absent curve metadata means BN254
     const issuerCurve = curveFromName(issuerRoots.claimsTree.curve.name);
+    const { hi, hv } = claimHiHv(coreClaim, issuerCurve);
     const coreClaimHash = poseidonForCurve(issuerCurve).hash([hi, hv]);
 
     const signature = await this.signChallenge(coreClaimHash, issuerAuthBJJCredential, issuerCurve);
@@ -1274,6 +1276,7 @@ export class IdentityWallet implements IIdentityWallet {
     issuerDID: DID
   ): Promise<Iden3ProofCreationResult> {
     const oldIssuerTree = await this.getDIDTreeModel(issuerDID);
+    const issuerCurve = curveFromName(oldIssuerTree.claimsTree.curve.name);
     let claimsRoot = await oldIssuerTree.claimsTree.root();
     let rootOfRoots = await oldIssuerTree.rootsTree.root();
     let revocationRoot = await oldIssuerTree.revocationTree.root();
@@ -1294,12 +1297,8 @@ export class IdentityWallet implements IIdentityWallet {
         throw new Error(VerifiableConstants.ERRORS.ID_WALLET_CORE_CLAIM_REQUIRED_IN_SIG_PROOF);
       }
 
-      await this._storage.mt.addToMerkleTree(
-        issuerDID.string(),
-        MerkleTreeType.Claims,
-        coreClaim.hIndex(),
-        coreClaim.hValue()
-      );
+      const { hi, hv } = claimHiHv(coreClaim, issuerCurve);
+      await this._storage.mt.addToMerkleTree(issuerDID.string(), MerkleTreeType.Claims, hi, hv);
     }
 
     const newIssuerTreeState = await this.getDIDTreeModel(issuerDID);
@@ -1604,7 +1603,7 @@ export class IdentityWallet implements IIdentityWallet {
 
     const { authClaim, pubKey } = await this.createAuthCoreClaim(nonce, seed, curve);
 
-    const { hi, hv } = authClaim.hiHv();
+    const { hi, hv } = claimHiHv(authClaim, curve);
     await this._storage.mt.addToMerkleTree(did.string(), MerkleTreeType.Claims, hi, hv);
 
     // Calculate current state after adding credential to merkle tree

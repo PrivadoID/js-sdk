@@ -21,8 +21,9 @@ import {
 } from '../../src';
 import { MOCK_STATE_STORAGE, getInMemoryDataStorage } from '../helpers';
 
-// not every seed yields a BLS12-381 key whose x fits the BN254 core claim slot; this one does
-const SEED = byteEncoder.encode('v4seedv4seedv4seedv4seedv4seedv4');
+// both BLS12-381 jubjub coordinates of this seed are >= the BN254 modulus, so it also pins
+// that the auth core claim is range-checked against the identity's own field
+const SEED = byteEncoder.encode('overseed-0'.padEnd(32, 'x'));
 
 const query = {
   context: 'ipfs://QmcUSKiHZ5UJbvn4JQz83e4HbFqUgMRJqNkWFNeL3DVn6D',
@@ -140,6 +141,19 @@ describe('curve guard in generateProof', () => {
           (e: Error) => e
         );
       expect(err?.message).not.toMatch(/is bn254, identity|is bls12381, identity|Merkle tree/i);
+    }
+  });
+
+  it('lets a bls12381 identity through to proving for authV4 and authV4-8-32', async () => {
+    const { did } = await idWallet.createIdentity({ ...opts, curve: BLS12381 });
+    for (const circuitId of [CircuitId.AuthV4, CircuitId.AuthV4_8_32]) {
+      touched.length = 0;
+      const req = { ...reqFor(circuitId, false), params: { challenge: '12345' } };
+      // the stub circuit storage is the first thing the prover touches, after inputs are built
+      await expect(proofService.generateProof(req, did)).rejects.toThrow(
+        `circuit artifact loaded: ${circuitId}`
+      );
+      expect(touched).toEqual([circuitId]);
     }
   });
 });
