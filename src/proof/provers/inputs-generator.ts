@@ -282,6 +282,7 @@ export class InputGenerator {
     authInputs.authClaimNonRevMtp = authPrepared.nonRevProof.proof;
     authInputs.treeState = authPrepared.incProof.treeState;
     authInputs.signature = signature;
+    authInputs.curve = getCurveForCircuitId(proofReq.circuitId);
     authInputs.challenge = challenge;
     authInputs.gistProof = gistProof;
     return {
@@ -516,6 +517,7 @@ export class InputGenerator {
     };
 
     const circuitInputs = new AtomicQueryV3Inputs({ mtLevel, mtLevelClaim });
+    circuitInputs.curve = getCurveForCircuitId(proofReq.circuitId);
     circuitInputs.id = DID.idFromDID(identifier);
     circuitInputs.claim = {
       issuerID: circuitClaimData?.issuerId,

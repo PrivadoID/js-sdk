@@ -16,9 +16,9 @@ import {
 } from '@iden3/js-iden3-core';
 import { Proof, Hash, rootFromProof, verifyProof } from '@iden3/js-merkletree';
 import { Merklizer, Options } from '@iden3/js-jsonld-merklization';
-import { PublicKey, poseidon } from '@iden3/js-crypto';
+import { poseidon } from '@iden3/js-crypto';
 import { BN254, type Curve } from '../circuits/curves';
-import { poseidonForCurve } from '../kms';
+import { JUBJUB_BN254, poseidonForCurve } from '../kms';
 import { CredentialRequest, CredentialStatusResolverRegistry } from '../credentials';
 import { getUserDIDFromCredential } from '../credentials/utils';
 import { byteEncoder, validateDIDDocumentAuth } from '../utils';
@@ -495,12 +495,13 @@ export class W3CCredential {
     // issuer auth claim
     const authClaim = proof.issuerData.authCoreClaim;
     const rawSlotsInt = authClaim.rawSlotsAsInts();
-    const pubKey = new PublicKey([rawSlotsInt[2], rawSlotsInt[3]]);
+    // BN254 only, deliberately: `BJJSignatureProof2021.fromJSON` parses the signature with
+    // the BabyJubJub class, so `proof.signature` is a BabyJubJub value whatever the issuer's
+    // curve. Selecting another curve here would not make the check below curve-correct; a
+    // BLS12-381 BJJSignature proof needs the proof model to carry its curve first.
+    const pubKey = JUBJUB_BN254.publicKeyFromXY(rawSlotsInt[2], rawSlotsInt[3]);
 
     // core claim hash
-    // BN254 only: `pubKey` above and `proof.signature` are BabyJubJub values, so hashing
-    // this over another curve would not make the check below curve-correct. A BLS12-381
-    // BJJSignature proof needs the proof model to carry its curve first.
     const { hi, hv } = coreClaim.hiHv();
     const claimHash = poseidon.hash([hi, hv]);
     const bjjValid = pubKey.verifyPoseidon(claimHash, proof.signature);

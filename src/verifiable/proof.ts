@@ -8,6 +8,7 @@ import {
 import { TreeState } from '../circuits';
 import { Hex, Signature } from '@iden3/js-crypto';
 import { Claim, DID } from '@iden3/js-iden3-core';
+import type { JubjubSignature } from '../kms/key-providers/jubjub-curves';
 import { JsonDocumentObject, JSONObject } from '../iden3comm';
 
 /**
@@ -139,7 +140,12 @@ export class BJJSignatureProof2021 {
     mtp: Proof;
     credentialStatus: CredentialStatus;
   };
-  signature: Signature;
+  /**
+   * Curve neutral: `sign` / `signChallenge` return whichever curve's signature the
+   * issuer's key lives on. Note that `fromJSON` below still parses with the
+   * BabyJubJub class, so a proof read back off a stored credential is BN254 only.
+   */
+  signature: JubjubSignature;
   coreClaim: Claim;
 
   constructor(obj: {
@@ -151,7 +157,7 @@ export class BJJSignatureProof2021 {
       credentialStatus: CredentialStatus;
     };
     coreClaim: Claim;
-    signature: Signature;
+    signature: JubjubSignature;
   }) {
     this.type = ProofType.BJJSignature;
     this.issuerData = obj.issuerData;

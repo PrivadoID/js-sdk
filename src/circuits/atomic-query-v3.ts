@@ -11,6 +11,7 @@ import { Hash, Proof, ZERO_HASH } from '@iden3/js-merkletree';
 import { byteDecoder, byteEncoder } from '../utils';
 import { ProofType } from '../verifiable';
 import { BN254, type Curve } from './curves';
+import { jubjubKeyApiForCurve } from '../kms/key-providers/jubjub-curves';
 
 const zero = '0';
 
@@ -51,6 +52,8 @@ export class AtomicQueryV3Inputs extends BaseConfig {
   linkNonce!: bigint;
   verifierID?: Id;
   nullifierSessionID!: bigint;
+  /** curve the issuer's claim signature lives on, BN254 by default */
+  curve: Curve = BN254;
 
   validate(): void {
     if (!this.requestID) {
@@ -180,9 +183,11 @@ export class AtomicQueryV3Inputs extends BaseConfig {
       const sigProof = this.claim.signatureProof as BJJSignatureProof;
       s.proofType = '1';
 
-      s.issuerClaimSignatureR8x = sigProof.signature.R8[0].toString();
-      s.issuerClaimSignatureR8y = sigProof.signature.R8[1].toString();
-      s.issuerClaimSignatureS = sigProof.signature.S.toString();
+      const [issuerClaimSignatureR8x, issuerClaimSignatureR8y, issuerClaimSignatureS] =
+        jubjubKeyApiForCurve(this.curve).r8s(sigProof.signature);
+      s.issuerClaimSignatureR8x = issuerClaimSignatureR8x.toString();
+      s.issuerClaimSignatureR8y = issuerClaimSignatureR8y.toString();
+      s.issuerClaimSignatureS = issuerClaimSignatureS.toString();
       s.issuerAuthClaim = sigProof.issuerAuthClaim?.marshalJson();
       s.issuerAuthClaimMtp = prepareSiblingsStr(
         sigProof.issuerAuthIncProof.proof as Proof,

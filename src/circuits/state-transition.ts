@@ -1,9 +1,9 @@
-import { Signature } from '@iden3/js-crypto';
 import { Id } from '@iden3/js-iden3-core';
 import { Hash, Proof } from '@iden3/js-merkletree';
 import { BaseConfig, getNodeAuxValue, prepareSiblingsStr } from './common';
 import { ClaimWithMTPProof, TreeState, CircuitError } from './models';
 import { byteDecoder, byteEncoder } from '../utils';
+import { JUBJUB_BN254, type JubjubSignature } from '../kms/key-providers/jubjub-curves';
 
 /**
  * StateTransition circuit representation
@@ -23,7 +23,7 @@ export class StateTransitionInputs extends BaseConfig {
 
   authClaimNewStateIncProof!: Proof;
 
-  signature!: Signature;
+  signature!: JubjubSignature;
 
   /**
    * CircuitInputMarshal returns Circom private inputs for stateTransition.circom
@@ -43,6 +43,10 @@ export class StateTransitionInputs extends BaseConfig {
       throw new Error(CircuitError.EmptyAuthClaimNonRevProof);
     }
 
+    // BN254 only: this circuit is out of scope for BLS12-381. Read the parts through
+    // the adapter so the signature type can stay curve neutral; never select a curve.
+    const [signatureR8x, signatureR8y, signatureS] = JUBJUB_BN254.r8s(this.signature);
+
     const s: Partial<StateTransitionInputsInternal> = {
       authClaim: this.authClaim?.claim?.marshalJson(),
       authClaimMtp: prepareSiblingsStr(this.authClaim.incProof.proof, this.getMTLevel()),
@@ -54,9 +58,9 @@ export class StateTransitionInputs extends BaseConfig {
       oldUserState: this.oldTreeState?.state?.bigInt().toString(),
       revTreeRoot: this.oldTreeState?.revocationRoot?.bigInt().toString(),
       rootsTreeRoot: this.oldTreeState?.rootOfRoots?.bigInt().toString(),
-      signatureR8x: this.signature.R8[0].toString(),
-      signatureR8y: this.signature.R8[1].toString(),
-      signatureS: this.signature.S.toString(),
+      signatureR8x: signatureR8x.toString(),
+      signatureR8y: signatureR8y.toString(),
+      signatureS: signatureS.toString(),
       newClaimsTreeRoot: this.newTreeState?.claimsRoot?.bigInt().toString(),
       newRootsTreeRoot: this.newTreeState?.rootOfRoots?.bigInt().toString(),
       newRevTreeRoot: this.newTreeState?.revocationRoot?.bigInt().toString()

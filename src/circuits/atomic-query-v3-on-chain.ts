@@ -12,8 +12,8 @@ import { BJJSignatureProof, CircuitError, GISTProof, Query, TreeState, ValueProo
 import { Hash, Proof, ZERO_HASH } from '@iden3/js-merkletree';
 import { byteDecoder, byteEncoder } from '../utils';
 import { ClaimWithSigAndMTPProof } from './atomic-query-v3';
-import { Signature } from '@iden3/js-crypto';
 import { ProofType } from '../verifiable';
+import { JUBJUB_BN254, type JubjubSignature } from '../kms/key-providers/jubjub-curves';
 
 const zero = '0';
 
@@ -48,7 +48,7 @@ export class AtomicQueryV3OnChainInputs extends BaseConfig {
   authClaimNonRevMtp!: Proof;
   treeState!: TreeState;
   gistProof!: GISTProof;
-  signature!: Signature;
+  signature!: JubjubSignature;
   challenge!: bigint;
 
   query!: Query;
@@ -235,9 +235,12 @@ export class AtomicQueryV3OnChainInputs extends BaseConfig {
       s.userState = this.treeState.state?.bigInt().toString();
       s.authClaimIncMtp = prepareSiblingsStr(this.authClaimIncMtp, this.getMTLevel());
       s.authClaimNonRevMtp = prepareSiblingsStr(this.authClaimNonRevMtp, this.getMTLevel());
-      s.challengeSignatureR8x = this.signature.R8[0].toString();
-      s.challengeSignatureR8y = this.signature.R8[1].toString();
-      s.challengeSignatureS = this.signature.S.toString();
+      const [challengeSignatureR8x, challengeSignatureR8y, challengeSignatureS] = JUBJUB_BN254.r8s(
+        this.signature
+      );
+      s.challengeSignatureR8x = challengeSignatureR8x.toString();
+      s.challengeSignatureR8y = challengeSignatureR8y.toString();
+      s.challengeSignatureS = challengeSignatureS.toString();
       s.gistMtp =
         this.gistProof && prepareSiblingsStr(this.gistProof.proof, this.getMTLevelOnChain());
       const nodeAuxAuth = getNodeAuxValue(this.authClaimNonRevMtp);
@@ -262,9 +265,11 @@ export class AtomicQueryV3OnChainInputs extends BaseConfig {
       const sigProof = this.claim.signatureProof as BJJSignatureProof;
       s.proofType = '1';
 
-      s.issuerClaimSignatureR8x = sigProof.signature.R8[0].toString();
-      s.issuerClaimSignatureR8y = sigProof.signature.R8[1].toString();
-      s.issuerClaimSignatureS = sigProof.signature.S.toString();
+      const [issuerClaimSignatureR8x, issuerClaimSignatureR8y, issuerClaimSignatureS] =
+        JUBJUB_BN254.r8s(sigProof.signature);
+      s.issuerClaimSignatureR8x = issuerClaimSignatureR8x.toString();
+      s.issuerClaimSignatureR8y = issuerClaimSignatureR8y.toString();
+      s.issuerClaimSignatureS = issuerClaimSignatureS.toString();
       s.issuerAuthClaim = sigProof.issuerAuthClaim?.marshalJson();
       s.issuerAuthClaimMtp = prepareSiblingsStr(
         sigProof.issuerAuthIncProof.proof as Proof,

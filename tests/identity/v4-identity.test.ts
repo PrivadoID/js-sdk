@@ -1,5 +1,6 @@
 import { describe, expect, it, beforeEach } from 'vitest';
-import { Blockchain, BytesHelper, DidMethod, NetworkId } from '@iden3/js-iden3-core';
+import { Blockchain, BytesHelper, DID, DidMethod, NetworkId } from '@iden3/js-iden3-core';
+import { Proof, ZERO_HASH } from '@iden3/js-merkletree';
 import {
   BjjProvider,
   BLS12381,
@@ -11,16 +12,22 @@ import {
   IDataStorage,
   IdentityCreationOptions,
   IdentityWallet,
+  AuthV2Inputs,
   InMemoryPrivateKeyStore,
   JUBJUB_BLS12381,
+  JUBJUB_BN254,
+  JubjubSignature,
   KMS,
   KmsKeyType,
   MerkleTreeType,
   RHSResolver,
   Sec256k1Provider,
+  TreeState,
   W3CCredential,
+  byteDecoder,
   byteEncoder,
-  getKMSIdByAuthCredential
+  getKMSIdByAuthCredential,
+  type Curve
 } from '../../src';
 import { MOCK_STATE_STORAGE, getInMemoryDataStorage } from '../helpers';
 
@@ -75,7 +82,70 @@ const BN254_KMS_PINS = [
   }
 ];
 
+/**
+ * Challenge / message signature parts pinned from the BabyJubJub code path *before*
+ * `sign` and `signChallenge` became curve neutral (commit 97a77af, when they still
+ * returned `Signature.newFromCompressed(...)`), for the identity created from SEED.
+ * These are exactly the `challengeSignatureR8x` / `R8y` / `S` a circuit is handed.
+ */
+const BN254_SIGNATURE_PINS: {
+  name: string;
+  challenge?: bigint;
+  message?: string;
+  r8x: string;
+  r8y: string;
+  s: string;
+}[] = [
+  {
+    name: 'signChallenge(10)',
+    challenge: 10n,
+    r8x: '5507635164161887854897640869943700989322734571309100263281613609776417078999',
+    r8y: '331713779407802302848887760059224451294900570862728443379070154511537876646',
+    s: '2491682961720449288127962574486872043698090291853468744530427746450668129671'
+  },
+  {
+    name: 'signChallenge(12345678901234567890)',
+    challenge: 12345678901234567890n,
+    r8x: '13277011198655982986096844165806677840614329640603695531579434881313078559550',
+    r8y: '19055379482003945433182141061879270829542835184166446035132142202338608937079',
+    s: '65023814391232166625518209198455183813820065746092488436280150681872689163'
+  },
+  {
+    name: "sign('v4-sign-pin')",
+    message: 'v4-sign-pin',
+    r8x: '3811751530570903962948402554824626575809388179520118323872193468328627154467',
+    r8y: '12595603543635092699807217712959507853646227370294112382228656737489666882886',
+    s: '2250271139922672519930151631726323253517438553247717075502254913987793861294'
+  }
+];
+
 const SEED = byteEncoder.encode('v4seedv4seedv4seedv4seedv4seedv4');
+
+/** A marshallable AuthV2Inputs around one challenge signature. */
+const authInputsFor = async (
+  idWallet: IdentityWallet,
+  did: DID,
+  credential: W3CCredential,
+  signature: JubjubSignature,
+  challenge: bigint,
+  curve: Curve
+): Promise<AuthV2Inputs> => {
+  const incProof = await idWallet.generateCredentialMtp(did, credential);
+  const nonRevProof = await idWallet.generateNonRevocationMtp(did, credential);
+
+  const inputs = new AuthV2Inputs();
+  inputs.genesisID = DID.idFromDID(did);
+  inputs.profileNonce = 0n;
+  inputs.authClaim = await idWallet.getCoreClaimFromCredential(credential);
+  inputs.authClaimIncMtp = incProof.proof;
+  inputs.authClaimNonRevMtp = nonRevProof.proof;
+  inputs.treeState = incProof.treeState as TreeState;
+  inputs.gistProof = { root: ZERO_HASH, proof: new Proof() };
+  inputs.signature = signature;
+  inputs.curve = curve;
+  inputs.challenge = challenge;
+  return inputs;
+};
 
 const registerJubjubProviders = (): KMS => {
   const keyStore = new InMemoryPrivateKeyStore();
@@ -231,6 +301,70 @@ describe('v4 identity', () => {
       await expect(
         kms.sign(getKMSIdByAuthCredential(credential), BytesHelper.intToBytes(challenge))
       ).rejects.toThrow();
+    });
+  });
+
+  describe('challenge signatures', () => {
+    for (const pin of BN254_SIGNATURE_PINS) {
+      it(`still produces the pinned bn254 ${pin.name} with no curve given`, async () => {
+        const { did, credential } = await idWallet.createIdentity({ ...opts, seed: SEED });
+        const signature = pin.message
+          ? await idWallet.sign(byteEncoder.encode(pin.message), credential)
+          : await idWallet.signChallenge(pin.challenge as bigint, credential);
+
+        const [r8x, r8y, s] = JUBJUB_BN254.r8s(signature);
+        expect(r8x.toString()).toBe(pin.r8x);
+        expect(r8y.toString()).toBe(pin.r8y);
+        expect(s.toString()).toBe(pin.s);
+
+        // and the values a circuit sees are those same three strings
+        const inputs = await authInputsFor(
+          idWallet,
+          did,
+          credential,
+          signature,
+          pin.challenge ?? 1n,
+          BN254
+        );
+        const marshalled = JSON.parse(byteDecoder.decode(inputs.inputsMarshal()));
+        expect(marshalled.challengeSignatureR8x).toBe(pin.r8x);
+        expect(marshalled.challengeSignatureR8y).toBe(pin.r8y);
+        expect(marshalled.challengeSignatureS).toBe(pin.s);
+      });
+    }
+
+    it('round-trips a bls12381 challenge signature into AuthV2Inputs', async () => {
+      const { did, credential } = await idWallet.createIdentity({
+        ...opts,
+        seed: SEED,
+        curve: BLS12381
+      });
+
+      const challenge = 12345678901234567890n;
+      const signature = await idWallet.signChallenge(challenge, credential, BLS12381);
+
+      // the wallet parsed it with the BLS12-381 class, not the BabyJubJub one
+      const [r8x, r8y, s] = JUBJUB_BLS12381.r8s(signature);
+      expect(r8x).toBeLessThan(BLS12381.modulus);
+      expect(r8y).toBeLessThan(BLS12381.modulus);
+
+      // it verifies under the credential's public key, so the parse was faithful
+      const pubKey = JUBJUB_BLS12381.publicKeyFromXY(
+        BigInt(credential.credentialSubject.x as string),
+        BigInt(credential.credentialSubject.y as string)
+      );
+      expect(pubKey.verifyPoseidon(challenge, signature)).toBe(true);
+
+      // and it survives marshalling into the auth circuit inputs as the BLS values
+      const inputs = await authInputsFor(idWallet, did, credential, signature, challenge, BLS12381);
+      const marshalled = JSON.parse(byteDecoder.decode(inputs.inputsMarshal()));
+      expect(marshalled.challengeSignatureR8x).toBe(r8x.toString());
+      expect(marshalled.challengeSignatureR8y).toBe(r8y.toString());
+      expect(marshalled.challengeSignatureS).toBe(s.toString());
+
+      // reading the same signature as BabyJubJub cannot work at all: the two classes
+      // name the parts differently, which is the whole reason the adapter exists
+      expect(() => JUBJUB_BN254.r8s(signature)).toThrow();
     });
   });
 });

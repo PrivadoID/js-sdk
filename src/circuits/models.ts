@@ -1,4 +1,4 @@
-import { Signature } from '@iden3/js-crypto';
+import type { JubjubSignature } from '../kms/key-providers/jubjub-curves';
 import { Claim, Claim as CoreClaim, Id } from '@iden3/js-iden3-core';
 import { Hash, Proof } from '@iden3/js-merkletree';
 import { Operators, QueryOperators } from './comparer';
@@ -184,7 +184,7 @@ export interface ClaimWithMTPProof {
  * @interface   BJJSignatureProof
  */
 export interface BJJSignatureProof {
-  signature: Signature;
+  signature: JubjubSignature;
   issuerAuthClaim?: Claim;
   issuerAuthIncProof: MTProof;
   issuerAuthNonRevProof: MTProof;

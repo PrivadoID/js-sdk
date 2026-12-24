@@ -34,6 +34,12 @@ export interface JubjubKeyApi {
   xy(pub: JubjubPublicKey): [bigint, bigint];
   /** The inverse of `xy`: rebuilds a public key from its affine coordinates. */
   publicKeyFromXY(x: bigint, y: bigint): JubjubPublicKey;
+  /**
+   * The parts of a signature, `[R8.x, R8.y, S]`. What `xy` is for public keys:
+   * the root curve spells them `R8` / `S` and holds the point as a pair, the
+   * BLS12-381 one spells them `r8` / `s` and holds a `Point`.
+   */
+  r8s(sig: JubjubSignature): [bigint, bigint, bigint];
   inField(v: bigint): boolean;
 }
 
@@ -47,6 +53,10 @@ export const JUBJUB_BN254: JubjubKeyApi = {
     return [x, y];
   },
   publicKeyFromXY: (x, y) => new bn254.PublicKey([x, y]),
+  r8s: (sig) => {
+    const { R8, S } = sig as bn254.Signature;
+    return [R8[0], R8[1], S];
+  },
   inField: checkBigIntInField
 };
 
@@ -60,6 +70,10 @@ export const JUBJUB_BLS12381: JubjubKeyApi = {
     return [x, y];
   },
   publicKeyFromXY: (x, y) => new bls12381.PublicKey(new bls12381.Point(x, y)),
+  r8s: (sig) => {
+    const { r8, s } = sig as bls12381.Signature;
+    return [r8.x, r8.y, s];
+  },
   // bls12381 exports no field helper; Q is the scalar field modulus (not ORDER / SUB_ORDER)
   inField: (v) => v >= 0n && v < bls12381.Q
 };

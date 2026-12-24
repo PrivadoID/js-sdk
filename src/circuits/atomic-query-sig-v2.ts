@@ -11,6 +11,7 @@ import {
 } from './common';
 import { QueryOperators } from './comparer';
 import { byteDecoder, byteEncoder } from '../utils';
+import { JUBJUB_BN254 } from '../kms/key-providers/jubjub-curves';
 
 /**
  * AtomicQuerySigV2Inputs representation for credentialAtomicQuerySig.circom
@@ -83,6 +84,11 @@ export class AtomicQuerySigV2Inputs extends BaseConfig {
       ? this.claim.signatureProof?.issuerAuthNonRevProof.treeState
       : this.claim.nonRevProof?.treeState;
 
+    // BN254 only: this circuit is out of scope for BLS12-381. Read the parts through
+    // the adapter so the signature type can stay curve neutral; never select a curve.
+    const issuerClaimSignature =
+      this.claim.signatureProof && JUBJUB_BN254.r8s(this.claim.signatureProof.signature);
+
     const s: Partial<AtomicQuerySigV2CircuitInputs> = {
       requestID: this.requestID.toString(),
       userGenesisID: this.id.bigInt().toString(),
@@ -97,9 +103,9 @@ export class AtomicQuerySigV2Inputs extends BaseConfig {
       issuerClaimNonRevMtp:
         this.claim.nonRevProof?.proof &&
         prepareSiblingsStr(this.claim.nonRevProof.proof, this.getMTLevel()),
-      issuerClaimSignatureR8x: this.claim.signatureProof?.signature.R8[0].toString(),
-      issuerClaimSignatureR8y: this.claim.signatureProof?.signature.R8[1].toString(),
-      issuerClaimSignatureS: this.claim.signatureProof?.signature.S.toString(),
+      issuerClaimSignatureR8x: issuerClaimSignature?.[0].toString(),
+      issuerClaimSignatureR8y: issuerClaimSignature?.[1].toString(),
+      issuerClaimSignatureS: issuerClaimSignature?.[2].toString(),
       issuerAuthClaim: this.claim.signatureProof?.issuerAuthClaim?.marshalJson(),
       issuerAuthClaimMtp:
         this.claim.signatureProof?.issuerAuthIncProof?.proof &&

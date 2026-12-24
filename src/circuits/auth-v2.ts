@@ -8,7 +8,7 @@ import {
   prepareSiblingsStr,
   StatesInfo
 } from './common';
-import { Signature } from '@iden3/js-crypto';
+import { JubjubSignature, jubjubKeyApiForCurve } from '../kms/key-providers/jubjub-curves';
 import { byteDecoder, byteEncoder } from '../utils';
 import { BN254, type Curve } from './curves';
 
@@ -28,8 +28,10 @@ export class AuthV2Inputs extends BaseConfig {
   authClaimNonRevMtp!: Proof;
   treeState!: TreeState;
   gistProof!: GISTProof;
-  signature!: Signature;
+  signature!: JubjubSignature;
   challenge!: bigint;
+  /** curve the auth key and the challenge signature live on, BN254 by default */
+  curve: Curve = BN254;
 
   validate(): void {
     if (!this.genesisID) {
@@ -61,6 +63,9 @@ export class AuthV2Inputs extends BaseConfig {
   inputsMarshal(): Uint8Array {
     this.validate();
 
+    const [challengeSignatureR8x, challengeSignatureR8y, challengeSignatureS] =
+      jubjubKeyApiForCurve(this.curve).r8s(this.signature);
+
     const s: Partial<AuthV2CircuitInputs> = {
       genesisID: this.genesisID?.bigInt().toString(),
       profileNonce: this.profileNonce?.toString(),
@@ -68,9 +73,9 @@ export class AuthV2Inputs extends BaseConfig {
       authClaimIncMtp: prepareSiblingsStr(this.authClaimIncMtp, this.getMTLevel()),
       authClaimNonRevMtp: prepareSiblingsStr(this.authClaimNonRevMtp, this.getMTLevel()),
       challenge: this.challenge?.toString(),
-      challengeSignatureR8x: this.signature.R8[0].toString(),
-      challengeSignatureR8y: this.signature.R8[1].toString(),
-      challengeSignatureS: this.signature.S.toString(),
+      challengeSignatureR8x: challengeSignatureR8x.toString(),
+      challengeSignatureR8y: challengeSignatureR8y.toString(),
+      challengeSignatureS: challengeSignatureS.toString(),
       claimsTreeRoot: this.treeState.claimsRoot?.bigInt().toString(),
       revTreeRoot: this.treeState.revocationRoot?.bigInt().toString(),
       rootsTreeRoot: this.treeState.rootOfRoots?.bigInt().toString(),

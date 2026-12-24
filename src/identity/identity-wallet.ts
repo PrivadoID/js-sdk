@@ -1,6 +1,7 @@
 import {
   IKeyProvider,
   JubjubPublicKey,
+  JubjubSignature,
   jubjubKeyApiForCurve,
   KMS,
   KmsKeyId,
@@ -20,7 +21,7 @@ import {
   NetworkId,
   SchemaHash
 } from '@iden3/js-iden3-core';
-import { sha256, Signature, Hex, getRandomBytes, Poseidon } from '@iden3/js-crypto';
+import { sha256, Hex, getRandomBytes, Poseidon } from '@iden3/js-crypto';
 import { Hash, hashElems, ZERO_HASH } from '@iden3/js-merkletree';
 import { generateProfileDID, subjectPositionIndex } from './common';
 import * as uuid from 'uuid';
@@ -316,9 +317,9 @@ export interface IIdentityWallet {
    * @param {Uint8Array} payload
    * @param {W3CCredential} credential - Auth BJJ Credential
    * @param {Curve} [curve] - curve the payload is hashed over, BN254 by default
-   * @returns `Promise<Signature>`-  the signature object with R8 and S params
+   * @returns `Promise<JubjubSignature>` - the curve's signature object
    */
-  sign(payload: Uint8Array, credential: W3CCredential, curve?: Curve): Promise<Signature>;
+  sign(payload: Uint8Array, credential: W3CCredential, curve?: Curve): Promise<JubjubSignature>;
 
   /**
    * Signs a big integer with an Auth BJJ Credential that identifies a key for signing.
@@ -327,9 +328,13 @@ export interface IIdentityWallet {
    * @param {bigint} payload - big number in Field
    * @param {W3CCredential} credential - Auth BJJ credential
    * @param {Curve} [curve] - curve the credential's key lives on, BN254 by default
-   * @returns `Promise<Signature>` - the signature object with R8 and S params
+   * @returns `Promise<JubjubSignature>` - the curve's signature object
    */
-  signChallenge(payload: bigint, credential: W3CCredential, curve?: Curve): Promise<Signature>;
+  signChallenge(
+    payload: bigint,
+    credential: W3CCredential,
+    curve?: Curve
+  ): Promise<JubjubSignature>;
 
   /**
    *
@@ -1095,13 +1100,14 @@ export class IdentityWallet implements IIdentityWallet {
     message: Uint8Array,
     credential: W3CCredential,
     curve: Curve = BN254
-  ): Promise<Signature> {
+  ): Promise<JubjubSignature> {
+    const keyApi = jubjubKeyApiForCurve(curve);
     const keyKMSId = getKMSIdByAuthCredential(credential, curve);
     const payload = poseidonForCurve(curve).hashBytes(message);
 
     const signature = await this._kms.sign(keyKMSId, BytesHelper.intToBytes(payload));
 
-    return Signature.newFromCompressed(signature);
+    return keyApi.signatureFromCompressed(signature);
   }
 
   /** {@inheritDoc IIdentityWallet.signChallenge} */
@@ -1109,12 +1115,13 @@ export class IdentityWallet implements IIdentityWallet {
     challenge: bigint,
     credential: W3CCredential,
     curve: Curve = BN254
-  ): Promise<Signature> {
+  ): Promise<JubjubSignature> {
+    const keyApi = jubjubKeyApiForCurve(curve);
     const keyKMSId = getKMSIdByAuthCredential(credential, curve);
 
     const signature = await this._kms.sign(keyKMSId, BytesHelper.intToBytes(challenge));
 
-    return Signature.newFromCompressed(signature);
+    return keyApi.signatureFromCompressed(signature);
   }
 
   /** {@inheritDoc IIdentityWallet.issueCredential} */
