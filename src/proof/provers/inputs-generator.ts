@@ -688,19 +688,22 @@ export class InputGenerator {
       if (circuitId === CircuitId.LinkedMultiQuery10) {
         return { queryCount: 10, targetCircuitId: CircuitId.LinkedMultiQuery10 };
       }
+      // the count sits before the "V2" suffix, so these names are written out in full
+      const names =
+        circuitId === CircuitId.LinkedMultiQueryV2
+          ? ['linkedMultiQuery3V2', 'linkedMultiQuery5V2', CircuitId.LinkedMultiQueryV2]
+          : [
+              CircuitId.LinkedMultiQueryStable + '3',
+              CircuitId.LinkedMultiQueryStable + '5',
+              CircuitId.LinkedMultiQueryStable
+            ];
       if (circuitQueries.length <= 3) {
-        return {
-          queryCount: 3,
-          targetCircuitId: CircuitId.LinkedMultiQueryStable + '3'
-        };
+        return { queryCount: 3, targetCircuitId: names[0] };
       }
       if (circuitQueries.length <= 5) {
-        return {
-          queryCount: 5,
-          targetCircuitId: CircuitId.LinkedMultiQueryStable + '5'
-        };
+        return { queryCount: 5, targetCircuitId: names[1] };
       }
-      return { queryCount: 10, targetCircuitId: CircuitId.LinkedMultiQueryStable };
+      return { queryCount: 10, targetCircuitId: names[2] };
     };
 
     const { queryCount, targetCircuitId } = resolveQueryCount(circuitId);
@@ -724,6 +727,13 @@ export class InputGenerator {
   };
 
   linkedMultiQuery10PrepareInputs = async (ctx: InputContext): Promise<GenerateInputsResult> =>
+    this.linkedMultiQueryPrepareInputs(ctx);
+
+  // V4 circuits take the same inputs as their V3 / V1 siblings; the curve lives in the artifacts
+  credentialAtomicQueryV4PrepareInputs = async (ctx: InputContext): Promise<GenerateInputsResult> =>
+    this.credentialAtomicQueryV3PrepareInputs(ctx);
+
+  linkedMultiQueryV2PrepareInputs = async (ctx: InputContext): Promise<GenerateInputsResult> =>
     this.linkedMultiQueryPrepareInputs(ctx);
 
   private transformV2QueryOperator(operator: number): number {
