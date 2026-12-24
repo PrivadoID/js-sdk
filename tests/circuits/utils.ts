@@ -8,7 +8,6 @@ import {
   DidMethod,
   Blockchain,
   buildDIDType,
-  idenState,
   getDateFromUnixTimestamp
 } from '@iden3/js-iden3-core';
 import {
@@ -21,8 +20,22 @@ import {
   Proof
 } from '@iden3/js-merkletree';
 import { Hex, poseidon, PrivateKey, Signature } from '@iden3/js-crypto';
-import { TreeState } from '../../src/circuits';
+import { BN254, coreCurveFor, type Curve, TreeState } from '../../src/circuits';
+import {
+  jubjubKeyApiForCurve,
+  poseidonForCurve,
+  type JubjubPrivateKey,
+  type JubjubSignature
+} from '../../src/kms';
+import { curveFromName } from '../../src/storage';
 import { Merklizer } from '@iden3/js-jsonld-merklization';
+
+/**
+ * The js-merkletree curve of the same name. Each of the three iden3 libraries declares its
+ * own `Curve` class, so the bridge is always by name — `coreCurveFor` does the same for
+ * js-iden3-core.
+ */
+const mtCurveFor = (curve: Curve) => curveFromName(curve.name);
 
 const TestClaimDocument = `{
   "@context": [
@@ -68,18 +81,20 @@ export function authClaimFromPubKey(x: bigint, y: bigint): Claim {
   );
 }
 
-export function authV2ClaimFromPubKey(x: bigint, y: bigint): Claim {
+export function authV2ClaimFromPubKey(x: bigint, y: bigint, curve: Curve = BN254): Claim {
   const schemaHash = new SchemaHash(SchemaHash.authSchemaHash.bytes);
 
   // NOTE: We take nonce as hash of public key to make it random
   // We don't use random number here because this test vectors will be used for tests
   // and have randomization inside tests is usually a bad idea
-  const revNonce = poseidon.hash([x]);
-  return Claim.newClaim(
-    schemaHash,
-    ClaimOptions.withIndexDataInts(x, y),
-    ClaimOptions.withRevocationNonce(revNonce)
-  );
+  const revNonce = poseidonForCurve(curve).hash([x]);
+  const claim = Claim.newClaim(schemaHash, ClaimOptions.withRevocationNonce(revNonce));
+  // not `ClaimOptions.withIndexDataInts`, which range-checks against the BN254 modulus with
+  // no way to say otherwise: a BLS12-381 public key coordinate is above it about half the
+  // time and would be rejected. `Curve.setIndexDataInts` is the same write against the right
+  // field.
+  coreCurveFor(curve).setIndexDataInts(claim, x, y);
+  return claim;
 }
 
 export function claimsIndexValueHashes(c: Claim): { indexHash: bigint; valueHash: bigint } {
@@ -194,29 +209,44 @@ async function calcStateFromRoots(claimsTree: Merkletree, ...args: Merkletree[])
   return state;
 }
 
+/**
+ * A test identity with its three trees and its auth claim.
+ *
+ * Parameterized over the curve rather than forked for BLS12-381: every layer here — the
+ * key class, the Poseidon used for the revocation nonce, the claim slot range check, the
+ * claim hashes, the merkle trees, the iden state and the genesis id — has a curve-specific
+ * implementation, and each one silently assumes BN254 if it is not told otherwise. The
+ * curve defaults to BN254, so existing callers are unaffected.
+ */
 export class IdentityTest {
   id!: Id;
   clt!: Merkletree;
   ret!: Merkletree;
   rot!: Merkletree;
   authClaim!: Claim;
-  pk!: PrivateKey;
+  pk!: JubjubPrivateKey;
+  readonly curve: Curve;
 
   /**
    *
    */
-  constructor(privKHex: string) {
-    this.pk = new PrivateKey(Hex.decodeString(privKHex));
+  constructor(privKHex: string, curve: Curve = BN254) {
+    this.curve = curve;
+    this.pk = jubjubKeyApiForCurve(curve).privateKeyFromBytes(Hex.decodeString(privKHex));
+  }
+
+  private get core() {
+    return coreCurveFor(this.curve);
   }
 
   async addClaim(claim: Claim) {
     // add claim to claimsMT
-    const { hi, hv } = claim.hiHv();
+    const { hi, hv } = this.core.hiHv(claim);
     await this.clt.add(hi, hv);
   }
 
   async claimMTPRaw(claim: Claim): Promise<{ proof: Proof; value: bigint }> {
-    const { hi } = claim.hiHv();
+    const { hi } = this.core.hiHv(claim);
     return await this.clt.generateProof(hi);
   }
 
@@ -225,40 +255,41 @@ export class IdentityTest {
     return await this.ret.generateProof(revNonce);
   }
 
-  signClaim(claim: Claim): Signature {
-    const { hi, hv } = claim.hiHv();
+  signClaim(claim: Claim): JubjubSignature {
+    const { hi, hv } = this.core.hiHv(claim);
 
-    const commonHash = poseidon.hash([hi, hv]);
+    const commonHash = poseidonForCurve(this.curve).hash([hi, hv]);
 
     return this.pk.signPoseidon(commonHash);
   }
 
-  signBJJ(int: bigint): Signature {
+  signBJJ(int: bigint): JubjubSignature {
     return this.pk.signPoseidon(int);
   }
 
-  static async newIdentity(privKHex: string): Promise<IdentityTest> {
-    const it = new IdentityTest(privKHex);
+  static async newIdentity(privKHex: string, curve: Curve = BN254): Promise<IdentityTest> {
+    const it = new IdentityTest(privKHex, curve);
+    const mtCurve = mtCurveFor(curve);
     // init claims tree
-    it.clt = new Merkletree(new InMemoryDB(str2Bytes('')), true, 40);
-    it.ret = new Merkletree(new InMemoryDB(str2Bytes('')), true, 40);
-    it.rot = new Merkletree(new InMemoryDB(str2Bytes('')), true, 40);
+    it.clt = new Merkletree(new InMemoryDB(str2Bytes('')), true, 40, mtCurve);
+    it.ret = new Merkletree(new InMemoryDB(str2Bytes('')), true, 40, mtCurve);
+    it.rot = new Merkletree(new InMemoryDB(str2Bytes('')), true, 40, mtCurve);
 
     // extract pubKey
-    const { x, y } = extractPubXY(privKHex);
+    const { x, y } = extractPubXY(privKHex, curve);
 
     // create auth claim
-    const authClaim = authV2ClaimFromPubKey(x, y);
+    const authClaim = authV2ClaimFromPubKey(x, y, curve);
     it.authClaim = authClaim;
 
     // add auth claim to claimsMT
-    const { hi, hv } = authClaim.hiHv();
+    const { hi, hv } = it.core.hiHv(authClaim);
 
     await it.clt.add(hi, hv);
 
     const state = await it.state();
 
-    it.id = idFromState(state.bigInt());
+    it.id = idFromState(state.bigInt(), curve);
 
     return it;
   }
@@ -268,22 +299,26 @@ export class IdentityTest {
     const ret = await this.ret.root();
     const rot = await this.rot.root();
 
-    const state = idenState(clt.bigInt(), ret.bigInt(), rot.bigInt());
-    const hash = Hash.fromBigInt(state);
+    const state = this.core.idenState(clt.bigInt(), ret.bigInt(), rot.bigInt());
+    const hash = Hash.fromBigInt(state, mtCurveFor(this.curve));
     return hash;
   }
 }
 
-export function extractPubXY(privKHex: string): { key: PrivateKey; x: bigint; y: bigint } {
-  const k = new PrivateKey(Hex.decodeString(privKHex));
-  const pk = k.public();
-  return { key: k, x: pk.p[0], y: pk.p[1] };
+export function extractPubXY(
+  privKHex: string,
+  curve: Curve = BN254
+): { key: JubjubPrivateKey; x: bigint; y: bigint } {
+  const api = jubjubKeyApiForCurve(curve);
+  const k = api.privateKeyFromBytes(Hex.decodeString(privKHex));
+  const [x, y] = api.xy(k.public());
+  return { key: k, x, y };
 }
 
-export function idFromState(state: bigint): Id {
+export function idFromState(state: bigint, curve: Curve = BN254): Id {
   const typ = buildDIDType(DidMethod.Iden3, Blockchain.ReadOnly, NetworkId.NoNetwork);
   // create new identity
-  return Id.idGenesisFromIdenState(typ, state);
+  return coreCurveFor(curve).idGenesisFromIdenState(typ, state);
 }
 
 export async function defaultJSONUserClaim(subject: Id): Promise<{ mz: Merklizer; claim: Claim }> {
@@ -341,7 +376,8 @@ export function mtHashFromStr(hashStr: string): Hash {
   return Hash.fromString(hashStr);
 }
 
-export const globalTree = () => new Merkletree(new InMemoryDB(str2Bytes('')), true, 64);
+export const globalTree = (curve: Curve = BN254) =>
+  new Merkletree(new InMemoryDB(str2Bytes('')), true, 64, mtCurveFor(curve));
 
 export const coreSchemaFromStr = (schemaIntString: string) => {
   const schemaInt = BigInt(schemaIntString);
