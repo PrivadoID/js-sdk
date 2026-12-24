@@ -292,6 +292,19 @@ export class ProofService implements IProofService {
     const { nonce: authProfileNonce, genesisDID: genesisDid } =
       await this._identityWallet.getGenesisDIDMetadata(identifier);
 
+    // Must run before the auth branch below so that authV4 is covered too. The trees belong to the
+    // genesis identity: a profile DID has none of its own. Curves are compared by name because
+    // bundlers hold a private copy of the Curve class per entry point.
+    const circuitCurve = getCurveForCircuitId(proofReq.circuitId);
+    const identityCurve = (await this._identityWallet.getDIDTreeModel(genesisDid)).claimsTree.curve;
+    if (circuitCurve.name !== identityCurve.name) {
+      throw new Error(
+        `circuit ${proofReq.circuitId} is ${
+          circuitCurve.name
+        }, identity ${genesisDid.string()} is ${identityCurve.name}`
+      );
+    }
+
     const query = proofReq.query;
     if (!query) {
       if (!isAuthCircuit(proofReq.circuitId as CircuitId)) {
