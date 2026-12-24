@@ -18,6 +18,19 @@ And place actual circuits to `test/proofs/testdata`
 curl -LO https://circuits.privado.id/latest.zip
 ```
 
+### V4 (BLS12-381) circuits
+
+The V4 circuits are not published at `circuits.privado.id` yet. Until they are, copy them
+from a local build of [iden3/circuits](https://github.com/iden3/circuits):
+
+```bash
+node scripts/fetch-v4-circuits.mjs
+# or, if the build is somewhere else:
+CIRCUITS_BUILD_DIR=/path/to/circuits/build node scripts/fetch-v4-circuits.mjs
+```
+
+`tests/proofs/v4-e2e.test.ts` skips when they are absent.
+
 ## Tests
 
 Run unit tests:

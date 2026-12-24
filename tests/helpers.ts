@@ -211,6 +211,11 @@ export const registerKeyProvidersInMemoryKMS = (): KMS => {
   const bjjProvider = new BjjProvider(KmsKeyType.BabyJubJub, memoryKeyStore);
   const kms = new KMS();
   kms.registerKeyProvider(KmsKeyType.BabyJubJub, bjjProvider);
+  // the BLS12-381 Jubjub key type a V4 (bls12381) identity signs with
+  kms.registerKeyProvider(
+    KmsKeyType.JubjubBls12381,
+    new BjjProvider(KmsKeyType.JubjubBls12381, memoryKeyStore)
+  );
   const sec256k1Provider = new Sec256k1Provider(KmsKeyType.Secp256k1, memoryKeyStore);
   kms.registerKeyProvider(KmsKeyType.Secp256k1, sec256k1Provider);
   return kms;

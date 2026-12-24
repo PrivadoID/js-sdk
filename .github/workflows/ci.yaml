@@ -50,6 +50,17 @@ jobs:
       - name: Unzip credentialAtomicV3 circuits to testdata folder
         run: cd ./tests/proofs/testdata && unzip credentialAtomicV3.zip && rm credentialAtomicV3.zip && cd - && pwd
 
+      # The V4 (BLS12-381) circuits are not published yet, so tests/proofs/v4-e2e.test.ts skips
+      # in CI. Uncomment once a zip holding authV4, authV4-8-32, credentialAtomicQueryV4,
+      # credentialAtomicQueryV4-16-16-64, linkedMultiQuery3V2, linkedMultiQuery5V2 and
+      # linkedMultiQueryV2 (circuit.wasm, circuit_final.zkey, verification_key.json each) is
+      # published at circuits.privado.id, and fix the file name below to match it.
+      # - name: Download V4 circuits
+      #   run: wget https://circuits.privado.id/trusted-setup-v4.zip -P ./tests/proofs/testdata
+      #
+      # - name: Unzip V4 circuits to folder
+      #   run: cd ./tests/proofs/testdata && unzip trusted-setup-v4.zip && rm trusted-setup-v4.zip && cd - && pwd
+
       - name: Run Tests
         env:
           IPFS_URL: ${{ secrets.IPFS_URL }}
