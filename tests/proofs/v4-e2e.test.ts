@@ -31,7 +31,6 @@ import { existsSync } from 'fs';
 import path from 'path';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { Blockchain, DID, DidMethod, MerklizedRootPosition, NetworkId } from '@iden3/js-iden3-core';
-import { JsonRpcProvider } from 'ethers';
 import { Options } from '@iden3/js-jsonld-merklization';
 import {
   BJJSignatureProof2021,
@@ -39,118 +38,41 @@ import {
   BN254,
   CircuitId,
   CredentialRequest,
-  CredentialStatus,
-  CredentialStatusResolveOptions,
-  CredentialStatusResolver,
   CredentialStatusResolverRegistry,
   CredentialStatusType,
   CredentialWallet,
   FSCircuitStorage,
   ICredentialWallet,
   IDataStorage,
-  IStateStorage,
   IdentityCreationOptions,
   IdentityWallet,
   JUBJUB_BLS12381,
-  RevocationStatus,
   KMS,
   ProofService,
-  RootInfo,
-  StateProof,
-  VerifiableConstants,
   W3CCredential,
   ZeroKnowledgeProofRequest,
-  byteEncoder,
   coreCurveFor,
   type Curve,
   getKMSIdByAuthCredential,
   poseidonForCurve
 } from '../../src';
-import { registerKeyProvidersInMemoryKMS, getInMemoryDataStorage } from '../helpers';
+import {
+  registerKeyProvidersInMemoryKMS,
+  getInMemoryDataStorage,
+  LocalTreeRevocationResolver,
+  V4_NON_MERKLIZED_CONTEXT,
+  V4_NON_MERKLIZED_SCHEMA,
+  V4_SEED_ISSUER as ISSUER_SEED,
+  V4_SEED_USER as USER_SEED,
+  V4_STATE_STORAGE
+} from '../helpers';
 import { schemaLoaderForTests } from '../mocks/schema';
 
 const TESTDATA = path.join(__dirname, './testdata');
 const haveV4 = existsSync(path.join(TESTDATA, 'authV4', 'circuit_final.zkey'));
 
-const NON_MERKLIZED_SCHEMA =
-  'https://raw.githubusercontent.com/iden3/claim-schema-vocab/main/schemas/json/kyc-nonmerklized.json';
-const NON_MERKLIZED_CONTEXT =
-  'https://raw.githubusercontent.com/iden3/claim-schema-vocab/main/schemas/json-ld/kyc-nonmerklized.jsonld';
-
-/**
- * Both seeds give a Jubjub public key whose x and y both exceed the BN254 modulus, so
- * the claim slots a BN254 build would have rejected are genuinely exercised.
- */
-const USER_SEED = byteEncoder.encode('overseed-0'.padEnd(32, 'x'));
-const ISSUER_SEED = byteEncoder.encode('overseed-1'.padEnd(32, 'x'));
-
-/**
- * The GIST proof is a non-inclusion proof in an empty tree, which is valid under any
- * curve's Poseidon. `MOCK_STATE_STORAGE` carries a BN254-specific proof that no
- * BLS12-381 circuit can check.
- */
-const V4_STATE_STORAGE: IStateStorage = {
-  getLatestStateById: async () => {
-    throw new Error(VerifiableConstants.ERRORS.IDENTITY_DOES_NOT_EXIST);
-  },
-  getStateInfoByIdAndState: async () => {
-    throw new Error(VerifiableConstants.ERRORS.IDENTITY_DOES_NOT_EXIST);
-  },
-  publishState: async () => '0x',
-  publishStateGeneric: async () => '0x',
-  getGISTProof: (): Promise<StateProof> =>
-    Promise.resolve({
-      root: 0n,
-      existence: false,
-      siblings: [],
-      index: 0n,
-      value: 0n,
-      auxExistence: false,
-      auxIndex: 0n,
-      auxValue: 0n
-    }),
-  getGISTRootInfo: (): Promise<RootInfo> =>
-    Promise.resolve({
-      root: 0n,
-      replacedByRoot: 0n,
-      createdAtTimestamp: 0n,
-      replacedAtTimestamp: 0n,
-      createdAtBlock: 0n,
-      replacedAtBlock: 0n
-    }),
-  getRpcProvider: () => new JsonRpcProvider('http://localhost:8545')
-};
-
-/**
- * Resolves revocation from the wallet's own merkle trees. The identities here are never
- * published, so an RHS lookup would go to the network; and on BLS12-381 only the local
- * trees hash in the right field anyway.
- */
-class LocalTreeRevocationResolver implements CredentialStatusResolver {
-  constructor(private readonly wallet: () => IdentityWallet) {}
-
-  async resolve(
-    credentialStatus: CredentialStatus,
-    opts?: CredentialStatusResolveOptions
-  ): Promise<RevocationStatus> {
-    if (!opts?.issuerDID) {
-      throw new Error('issuerDID is required to resolve revocation from the local trees');
-    }
-    const { proof, treeState } = await this.wallet().generateNonRevocationMtpWithNonce(
-      opts.issuerDID,
-      BigInt(credentialStatus.revocationNonce ?? 0)
-    );
-    return {
-      mtp: proof,
-      issuer: {
-        state: treeState.state.hex(),
-        claimsTreeRoot: treeState.claimsRoot.hex(),
-        revocationTreeRoot: treeState.revocationRoot.hex(),
-        rootOfRoots: treeState.rootOfRoots.hex()
-      }
-    };
-  }
-}
+const NON_MERKLIZED_SCHEMA = V4_NON_MERKLIZED_SCHEMA;
+const NON_MERKLIZED_CONTEXT = V4_NON_MERKLIZED_CONTEXT;
 
 describe.runIf(haveV4).sequential('V4 end to end', () => {
   let idWallet: IdentityWallet;
