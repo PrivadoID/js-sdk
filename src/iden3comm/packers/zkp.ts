@@ -241,6 +241,8 @@ const verifySender = async (token: Token, msg: BasicMessage): Promise<void> => {
     case CircuitId.AuthV2:
     case CircuitId.AuthV3_8_32:
     case CircuitId.AuthV3:
+    case CircuitId.AuthV4:
+    case CircuitId.AuthV4_8_32:
       {
         if (!msg.from) {
           throw new Error(ErrSenderNotUsedTokenCreation);

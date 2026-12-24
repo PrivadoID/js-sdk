@@ -112,7 +112,9 @@ export enum ProtocolVersion {
 export enum AcceptAuthCircuits {
   AuthV2 = 'authV2',
   AuthV3 = 'authV3',
-  AuthV3_8_32 = 'authV3-8-32'
+  AuthV3_8_32 = 'authV3-8-32',
+  AuthV4 = 'authV4',
+  AuthV4_8_32 = 'authV4-8-32'
 }
 
 export enum AcceptJwzAlgorithms {

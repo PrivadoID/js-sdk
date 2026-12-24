@@ -1,4 +1,5 @@
 import { proving, ProvingMethodAlg } from '@iden3/js-jwz';
+import { provingMethodGroth16AuthV4Instance } from '@iden3/js-jwz/bls12381';
 import {
   MediaType,
   ProtocolVersion,
@@ -183,7 +184,9 @@ export const getDefaultZKProvingMethodAlg = (
 
   const preferredOrder = [
     proving.provingMethodGroth16AuthV3_8_32Instance.methodAlg,
-    proving.provingMethodGroth16AuthV3Instance.methodAlg
+    proving.provingMethodGroth16AuthV3Instance.methodAlg,
+    // V4 is appended after V3 so V3 stays the default preference
+    provingMethodGroth16AuthV4Instance.methodAlg
   ];
   if (preferredAuthProvingMethod) {
     const idx = preferredOrder.indexOf(preferredAuthProvingMethod);
