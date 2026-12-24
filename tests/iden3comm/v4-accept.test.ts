@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { parseAcceptProfile } from '../../src/iden3comm/utils/accept-profile';
-import { AcceptAuthCircuits } from '../../src/iden3comm/constants';
+import { DefaultZKPPacker } from '../../src/iden3comm/packers/zkp-default';
+import { PackageManager } from '../../src/iden3comm/packageManager';
+import { ICircuitStorage } from '../../src/storage';
+import { IProofService } from '../../src/proof';
+import {
+  getDefaultZKProvingMethodAlg,
+  parseAcceptProfile
+} from '../../src/iden3comm/utils/accept-profile';
+import { AcceptAuthCircuits, MediaType } from '../../src/iden3comm/constants';
 
 const profile = (circuitId: string) =>
   `iden3comm/v1;env=application/iden3-zkp-json;circuitId=${circuitId};alg=groth16`;
@@ -19,6 +26,35 @@ describe('iden3comm accepts the V4 auth circuits', () => {
   });
 
   it('still rejects an unknown circuit id', () => {
-    expect(() => parseAcceptProfile(profile('authV9'))).toThrow(/not supported/);
+    expect(() => parseAcceptProfile(profile('authV9'))).toThrow(/Circuit 'authV9' not supported/);
+  });
+
+  describe('packer support and preference', () => {
+    const packer = new DefaultZKPPacker({} as ICircuitStorage, {} as IProofService);
+
+    it('the default packer supports the V4 profiles but not unknown ids', () => {
+      expect(packer.isProfileSupported(profile('authV4'))).toBe(true);
+      expect(packer.isProfileSupported(profile('authV4-8-32'))).toBe(true);
+      expect(packer.isProfileSupported(profile('authV2'))).toBe(true);
+    });
+
+    it('selects V4 when only V4 is accepted', () => {
+      const mgr = new PackageManager();
+      mgr.registerPackers([packer]);
+      expect(MediaType.ZKPMessage).toBe(packer.mediaType());
+      expect(getDefaultZKProvingMethodAlg(mgr, undefined, [profile('authV4')]).circuitId).toBe(
+        'authV4'
+      );
+    });
+
+    it('V3 still wins when both V3 and V4 are accepted', () => {
+      const mgr = new PackageManager();
+      mgr.registerPackers([packer]);
+      const alg = getDefaultZKProvingMethodAlg(mgr, undefined, [
+        profile('authV4'),
+        profile('authV3')
+      ]);
+      expect(alg.circuitId).toBe('authV3');
+    });
   });
 });

@@ -25,7 +25,13 @@ export class DefaultZKPPacker extends ZKPPacker {
     opts?: StateVerificationOpts
   ) {
     super(new Map(), new Map(), { ...opts });
-    this.supportedCircuitIds = [CircuitId.AuthV2, CircuitId.AuthV3, CircuitId.AuthV3_8_32];
+    this.supportedCircuitIds = [
+      CircuitId.AuthV2,
+      CircuitId.AuthV3,
+      CircuitId.AuthV3_8_32,
+      CircuitId.AuthV4,
+      CircuitId.AuthV4_8_32
+    ];
   }
 
   /**
