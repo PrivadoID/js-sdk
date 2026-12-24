@@ -1,10 +1,11 @@
-import { Hex, PrivateKey, PublicKey, Signature } from '@iden3/js-crypto';
-import { BytesHelper, checkBigIntInField } from '@iden3/js-iden3-core';
+import { Hex } from '@iden3/js-crypto';
+import { BytesHelper } from '@iden3/js-iden3-core';
 import { IKeyProvider } from '../kms';
 import { AbstractPrivateKeyStore, KmsKeyId, KmsKeyType } from '../store';
 
 import * as providerHelpers from '../provider-helpers';
 import { hexToBytes } from '../../utils';
+import { JUBJUB_BLS12381, JUBJUB_BN254, JubjubKeyApi, JubjubPrivateKey } from './jubjub-curves';
 
 /**
  * Provider for Baby Jub Jub keys
@@ -19,15 +20,18 @@ export class BjjProvider implements IKeyProvider {
    */
   keyType: KmsKeyType;
   private keyStore: AbstractPrivateKeyStore;
+  private api: JubjubKeyApi;
   /**
    * Creates an instance of BjjProvider.
    * @param {KmsKeyType} keyType - kms key type
    * @param {AbstractPrivateKeyStore} keyStore - key store for kms
    */
   constructor(keyType: KmsKeyType, keyStore: AbstractPrivateKeyStore) {
-    if (keyType !== KmsKeyType.BabyJubJub) {
-      throw new Error('Key type must be BabyJubJub');
+    const api = [JUBJUB_BN254, JUBJUB_BLS12381].find((a) => a.keyType === keyType);
+    if (!api) {
+      throw new Error('Key type must be BabyJubJub or JubjubBls12381');
     }
+    this.api = api;
     this.keyType = keyType;
     this.keyStore = keyStore;
   }
@@ -63,7 +67,7 @@ export class BjjProvider implements IKeyProvider {
     const newKey: Uint8Array = new Uint8Array(32);
     newKey.set(Uint8Array.from(seed), 0);
     newKey.fill(seed.length, 32, 0);
-    const privateKey: PrivateKey = new PrivateKey(seed);
+    const privateKey = this.api.privateKeyFromBytes(seed);
 
     const publicKey = privateKey.public();
 
@@ -87,7 +91,7 @@ export class BjjProvider implements IKeyProvider {
    * @param {KmsKeyId} keyId - key identifier
    */
   async publicKey(keyId: KmsKeyId): Promise<string> {
-    const privateKey: PrivateKey = await this.privateKey(keyId);
+    const privateKey = await this.privateKey(keyId);
     return privateKey.public().hex();
   }
 
@@ -105,7 +109,7 @@ export class BjjProvider implements IKeyProvider {
     }
 
     const i = BytesHelper.bytesToInt(data);
-    if (!checkBigIntInField(i)) {
+    if (!this.api.inField(i)) {
       throw new Error('data to sign is too large');
     }
     const privateKey = await this.privateKey(keyId);
@@ -115,18 +119,20 @@ export class BjjProvider implements IKeyProvider {
     return signature.compress();
   }
 
-  private async privateKey(keyId: KmsKeyId): Promise<PrivateKey> {
+  private async privateKey(keyId: KmsKeyId): Promise<JubjubPrivateKey> {
     const privateKeyHex = await this.keyStore.get({ alias: keyId.id });
 
-    return new PrivateKey(Hex.decodeString(privateKeyHex));
+    return this.api.privateKeyFromBytes(Hex.decodeString(privateKeyHex));
   }
 
   async verify(message: Uint8Array, signatureHex: string, keyId: KmsKeyId): Promise<boolean> {
     const publicKey = await this.publicKey(keyId);
 
-    return PublicKey.newFromCompressed(hexToBytes(publicKey)).verifyPoseidon(
-      BytesHelper.bytesToInt(message),
-      Signature.newFromCompressed(hexToBytes(signatureHex))
-    );
+    return this.api
+      .publicKeyFromHex(publicKey)
+      .verifyPoseidon(
+        BytesHelper.bytesToInt(message),
+        this.api.signatureFromCompressed(hexToBytes(signatureHex))
+      );
   }
 }
