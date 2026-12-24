@@ -6,6 +6,7 @@ import { AuthV3PubSignals } from './auth-v3';
 import { IUnmarshallerPubSignals } from './common';
 import { Operators, QueryOperators } from './comparer';
 import { CircuitId } from './models';
+import { type Curve, getCurveForCircuitId } from './curves';
 
 const allOperations = Object.values(QueryOperators);
 const v2Operations = [
@@ -53,6 +54,7 @@ export type CircuitValidatorItem = {
     mtLevel?: number;
     mtLevelClaim?: number;
     mtLevelOnChain?: number;
+    curve?: Curve;
   }) => IUnmarshallerPubSignals;
   mtLevel?: number;
   mtLevelClaim?: number;
@@ -200,8 +202,9 @@ export const getUnmarshallerForCircuitId = (
         mtLevel?: number;
         mtLevelClaim?: number;
         mtLevelOnChain?: number;
+        curve?: Curve;
       }) => IUnmarshallerPubSignals;
-      opts?: { mtLevel?: number; mtLevelClaim?: number; mtLevelOnChain?: number };
+      opts: { mtLevel?: number; mtLevelClaim?: number; mtLevelOnChain?: number; curve: Curve };
     }
   | undefined => {
   for (const key of Object.keys(circuitValidator)) {
@@ -210,16 +213,12 @@ export const getUnmarshallerForCircuitId = (
     if (circuitId === circuitIdToFind && circuitValidator[circuitId].unmarshaller) {
       return {
         unmarshaller: circuitValidator[circuitId].unmarshaller,
-        opts:
-          circuitValidator[circuitId].mtLevel ||
-          circuitValidator[circuitId].mtLevelClaim ||
-          circuitValidator[circuitId].mtLevelOnChain
-            ? {
-                mtLevel: circuitValidator[circuitId].mtLevel,
-                mtLevelClaim: circuitValidator[circuitId].mtLevelClaim,
-                mtLevelOnChain: circuitValidator[circuitId].mtLevelOnChain
-              }
-            : undefined
+        opts: {
+          mtLevel: circuitValidator[circuitId].mtLevel,
+          mtLevelClaim: circuitValidator[circuitId].mtLevelClaim,
+          mtLevelOnChain: circuitValidator[circuitId].mtLevelOnChain,
+          curve: getCurveForCircuitId(circuitIdToFind)
+        }
       };
     }
 
@@ -231,14 +230,12 @@ export const getUnmarshallerForCircuitId = (
       if (subVersion && circuitValidator[circuitId].unmarshaller) {
         return {
           unmarshaller: circuitValidator[circuitId].unmarshaller,
-          opts:
-            subVersion.mtLevel || subVersion.mtLevelClaim || subVersion.mtLevelOnChain
-              ? {
-                  mtLevel: subVersion.mtLevel,
-                  mtLevelClaim: subVersion.mtLevelClaim,
-                  mtLevelOnChain: subVersion.mtLevelOnChain
-                }
-              : undefined
+          opts: {
+            mtLevel: subVersion.mtLevel,
+            mtLevelClaim: subVersion.mtLevelClaim,
+            mtLevelOnChain: subVersion.mtLevelOnChain,
+            curve: getCurveForCircuitId(circuitIdToFind)
+          }
         };
       }
     }

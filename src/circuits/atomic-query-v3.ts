@@ -10,6 +10,7 @@ import { BJJSignatureProof, CircuitError, MTProof, Query, ValueProof } from './m
 import { Hash, Proof, ZERO_HASH } from '@iden3/js-merkletree';
 import { byteDecoder, byteEncoder } from '../utils';
 import { ProofType } from '../verifiable';
+import { BN254, type Curve } from './curves';
 
 const zero = '0';
 
@@ -321,8 +322,11 @@ interface AtomicQueryV3CircuitInputs {
  * AtomicQueryV3PubSignals public inputs
  */
 export class AtomicQueryV3PubSignals extends BaseConfig {
-  constructor(opts?: { mtLevel?: number; mtLevelClaim?: number }) {
+  private readonly _curve: Curve;
+
+  constructor(opts?: { mtLevel?: number; mtLevelClaim?: number; curve?: Curve }) {
     super();
+    this._curve = opts?.curve ?? BN254;
     if (!opts) {
       return;
     }
@@ -402,7 +406,7 @@ export class AtomicQueryV3PubSignals extends BaseConfig {
     fieldIdx++;
 
     // - issuerState
-    this.issuerState = Hash.fromString(pubSignals[fieldIdx]);
+    this.issuerState = Hash.fromString(pubSignals[fieldIdx], this._curve);
     fieldIdx++;
 
     // - linkID
@@ -434,7 +438,7 @@ export class AtomicQueryV3PubSignals extends BaseConfig {
     fieldIdx++;
 
     // - issuerClaimNonRevState
-    this.issuerClaimNonRevState = Hash.fromString(pubSignals[fieldIdx]);
+    this.issuerClaimNonRevState = Hash.fromString(pubSignals[fieldIdx], this._curve);
     fieldIdx++;
 
     //  - timestamp

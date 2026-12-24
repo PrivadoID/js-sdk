@@ -10,6 +10,7 @@ import {
 } from './common';
 import { Signature } from '@iden3/js-crypto';
 import { byteDecoder, byteEncoder } from '../utils';
+import { BN254, type Curve } from './curves';
 
 /**
  * Auth v2 circuit representation
@@ -124,6 +125,12 @@ interface AuthV2CircuitInputs {
  * @class AuthV2PubSignals
  */
 export class AuthV2PubSignals implements IStateInfoPubSignals {
+  private readonly _curve: Curve;
+
+  constructor(opts?: { curve?: Curve }) {
+    this._curve = opts?.curve ?? BN254;
+  }
+
   userID!: Id;
   challenge!: bigint;
   GISTRoot!: Hash;
@@ -146,7 +153,7 @@ export class AuthV2PubSignals implements IStateInfoPubSignals {
 
     this.challenge = BigInt(sVals[1]);
 
-    this.GISTRoot = Hash.fromString(sVals[2]);
+    this.GISTRoot = Hash.fromString(sVals[2], this._curve);
     return this;
   }
 

@@ -12,7 +12,8 @@ import {
   AuthV2PubSignals,
   LinkedMultiQueryPubSignals,
   BaseConfig,
-  Operators
+  Operators,
+  getCurveForCircuitId
 } from '../../circuits';
 import {
   checkQueryRequest,
@@ -379,9 +380,11 @@ export class PubSignalsVerifier {
     mtLevel?: number,
     mtLevelClaim?: number
   ): Promise<BaseConfig> => {
-    const v3PubSignals = new AtomicQueryV3PubSignals({ mtLevel, mtLevelClaim }).pubSignalsUnmarshal(
-      byteEncoder.encode(JSON.stringify(ctx.pubSignals))
-    );
+    const v3PubSignals = new AtomicQueryV3PubSignals({
+      mtLevel,
+      mtLevelClaim,
+      curve: ctx.circuitId ? getCurveForCircuitId(ctx.circuitId) : undefined
+    }).pubSignalsUnmarshal(byteEncoder.encode(JSON.stringify(ctx.pubSignals)));
 
     return await this.performQueryVerificationV3(ctx, {
       v3PubSignals,
@@ -401,9 +404,12 @@ export class PubSignalsVerifier {
     sender,
     challenge,
     pubSignals,
-    opts
-  }: VerifyContext): Promise<BaseConfig> => {
-    let authV2PubSignals = new AuthV2PubSignals();
+    opts,
+    circuitId
+  }: VerifyContext & { circuitId?: CircuitId }): Promise<BaseConfig> => {
+    let authV2PubSignals = new AuthV2PubSignals({
+      curve: circuitId ? getCurveForCircuitId(circuitId) : undefined
+    });
     authV2PubSignals = authV2PubSignals.pubSignalsUnmarshal(
       byteEncoder.encode(JSON.stringify(pubSignals))
     );

@@ -9,6 +9,7 @@ import {
   AuthV2PubSignals,
   AuthV3PubSignals,
   CircuitId,
+  getCurveForCircuitId,
   Operators,
   Query,
   TreeState,
@@ -706,15 +707,15 @@ export class ProofService implements IProofService {
 
     let gistRoot, userId;
     if (circuitId === CircuitId.AuthV2) {
-      const authV2PubSignals = new AuthV2PubSignals().pubSignalsUnmarshal(
-        byteEncoder.encode(JSON.stringify(pubSignals))
-      );
+      const authV2PubSignals = new AuthV2PubSignals({
+        curve: getCurveForCircuitId(circuitId)
+      }).pubSignalsUnmarshal(byteEncoder.encode(JSON.stringify(pubSignals)));
       gistRoot = authV2PubSignals.GISTRoot.bigInt();
       userId = authV2PubSignals.userID.bigInt();
     } else {
-      const authV3PubSignals = new AuthV3PubSignals().pubSignalsUnmarshal(
-        byteEncoder.encode(JSON.stringify(pubSignals))
-      );
+      const authV3PubSignals = new AuthV3PubSignals({
+        curve: getCurveForCircuitId(circuitId)
+      }).pubSignalsUnmarshal(byteEncoder.encode(JSON.stringify(pubSignals)));
       gistRoot = authV3PubSignals.GISTRoot.bigInt();
       userId = authV3PubSignals.userID.bigInt();
     }
