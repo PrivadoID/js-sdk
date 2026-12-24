@@ -48,6 +48,12 @@ export class NativeProver implements IZKProver {
    * @returns `Promise<ZKProof>`
    */
   async verify(zkp: ZKProof, circuitId: CircuitId): Promise<boolean> {
+    // Resolved outside the try on purpose: an unknown circuit id is a programming error, not a
+    // failed verification. Caught here it would report a valid proof as invalid, and defaulting
+    // to BN254 would hash a mistyped V4 id under the wrong curve - the exact silent failure the
+    // curve map exists to prevent.
+    const curve = getCurveForCircuitId(circuitId);
+
     try {
       const circuitData = await this._circuitStorage.loadCircuitData(circuitId, {
         mode: CircuitLoadMode.Verification
@@ -56,8 +62,6 @@ export class NativeProver implements IZKProver {
       if (!circuitData.verificationKey) {
         throw new Error(`verification file doesn't exist for circuit ${circuitId}`);
       }
-
-      const curve = getCurveForCircuitId(circuitId);
 
       return verifyGroth16Proof(
         zkp,

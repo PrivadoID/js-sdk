@@ -66,6 +66,17 @@ describe('NativeProver verifies V4 (bls12381) proofs', () => {
     ).toBe(false);
   });
 
+  it('throws on an unknown circuit id rather than reporting the proof invalid', async () => {
+    const prover = new NativeProver(storageFor('authV4'));
+    const zkp = {
+      proof: readJson('authV4', 'proof.json'),
+      pub_signals: readJson('authV4', 'public.json')
+    };
+    await expect(prover.verify(zkp, 'unknown-id' as CircuitId)).rejects.toThrow(
+      /unknown circuit id unknown-id/
+    );
+  });
+
   it('every committed V4 verification key declares the bls12381 curve', () => {
     for (const dir of V4_FIXTURE_DIRS) {
       expect(readJson(dir, 'verification_key.json').curve, dir).toBe('bls12381');

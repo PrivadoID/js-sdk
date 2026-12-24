@@ -11,8 +11,10 @@ import {
   ICredentialWallet,
   IDataStorage,
   IdentityCreationOptions,
+  IdentityMerkleTreeMetaInformation,
   IdentityWallet,
   AuthV2Inputs,
+  InMemoryMerkleTreeStorage,
   InMemoryPrivateKeyStore,
   JUBJUB_BLS12381,
   JUBJUB_BN254,
@@ -248,6 +250,27 @@ describe('v4 identity', () => {
       MerkleTreeType.Claims
     );
     expect(claimsTree.curve.name).toBe('bls12381');
+  });
+
+  it('throws when the merkle tree storage ignores the requested curve', async () => {
+    // `IMerkleTreeStorage.createIdentityMerkleTrees` takes the curve as an *optional* argument, so
+    // a third-party storage written before this branch compiles unchanged and drops it. Without
+    // the check the identity would be created with BN254 trees and a BLS12-381 genesis state.
+    class CurveIgnoringMerkleTreeStorage extends InMemoryMerkleTreeStorage {
+      createIdentityMerkleTrees(identifier: string): Promise<IdentityMerkleTreeMetaInformation[]> {
+        return super.createIdentityMerkleTrees(identifier);
+      }
+    }
+
+    const storage: IDataStorage = {
+      ...getInMemoryDataStorage(MOCK_STATE_STORAGE),
+      mt: new CurveIgnoringMerkleTreeStorage(40)
+    };
+    const wallet = new IdentityWallet(registerJubjubProviders(), storage, credWallet);
+
+    await expect(wallet.createIdentity({ ...opts, seed: SEED, curve: BLS12381 })).rejects.toThrow(
+      /merkle tree storage ignored the requested curve: identity asked for bls12381 but the claims tree hashes in bn254/
+    );
   });
 
   it('records no curve on the trees of a bn254 identity', async () => {

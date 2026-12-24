@@ -37,9 +37,13 @@ describe('getCurveForCircuitId', () => {
       CircuitId.AuthV3_8_32,
       CircuitId.StateTransition,
       CircuitId.AtomicQueryMTPV2,
+      CircuitId.AtomicQueryMTPV2OnChain,
       CircuitId.AtomicQuerySigV2,
+      CircuitId.AtomicQuerySigV2OnChain,
       CircuitId.AtomicQueryV3,
+      CircuitId.AtomicQueryV3OnChain,
       CircuitId.AtomicQueryV3Stable,
+      CircuitId.AtomicQueryV3OnChainStable,
       CircuitId.LinkedMultiQuery10,
       CircuitId.LinkedMultiQueryStable
     ]) {

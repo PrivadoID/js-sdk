@@ -4,7 +4,7 @@ import { BN254, Curve } from '../../circuits/curves';
 import * as uuid from 'uuid';
 
 import { IMerkleTreeStorage } from '../interfaces/merkletree';
-import { MERKLE_TREE_TYPES } from '../utils';
+import { createMerkleTreeMetaInfo } from '../utils';
 
 export interface TreeWithMetaInfo {
   tree: Merkletree;
@@ -59,26 +59,17 @@ export class InMemoryMerkleTreeStorage implements IMerkleTreeStorage {
     }
     this._data[identifier] = [];
 
-    const treesMeta: IdentityMerkleTreeMetaInformation[] = [];
-    MERKLE_TREE_TYPES.forEach((t) => {
-      const treeId = identifier.concat('+' + t.toString());
-      const metaInfo: IdentityMerkleTreeMetaInformation = {
-        treeId,
-        identifier: identifier,
-        type: t,
-        ...(curve.name !== BN254.name && { curve: curve.name })
-      };
+    const treesMeta = createMerkleTreeMetaInfo(identifier, curve);
+    for (const metaInfo of treesMeta) {
       const tree = new Merkletree(
-        new InMemoryDB(str2Bytes(treeId)),
+        new InMemoryDB(str2Bytes(metaInfo.treeId)),
         true,
         this.mtDepth,
         curveFromName(metaInfo.curve)
       );
 
       this._data[identifier].push({ tree, metaInfo });
-
-      treesMeta.push(metaInfo);
-    });
+    }
     return treesMeta;
   }
 

@@ -686,17 +686,27 @@ export class IdentityWallet implements IIdentityWallet {
 
     await this._storage.mt.createIdentityMerkleTrees(tmpIdentifier, curve);
 
+    const claimsTree = await this._storage.mt.getMerkleTreeByIdentifierAndType(
+      tmpIdentifier,
+      MerkleTreeType.Claims
+    );
+
+    // `IMerkleTreeStorage.createIdentityMerkleTrees` takes the curve as an optional argument, so a
+    // storage implementation written before curves existed compiles unchanged and silently ignores
+    // it. Without this check the genesis state would mix a BN254 claims root into a BLS12-381
+    // state hash, producing an unusable identity and no error.
+    if (claimsTree.curve.name !== curve.name) {
+      throw new Error(
+        `merkle tree storage ignored the requested curve: identity asked for ${curve.name} but the claims tree hashes in ${claimsTree.curve.name}`
+      );
+    }
+
     const revNonce = opts.revocationOpts.nonce ?? 0;
 
     const { authClaim, pubKey } = await this.createAuthCoreClaim(revNonce, opts.seed, curve);
 
     const { hi, hv } = coreCurveFor(curve).hiHv(authClaim);
     await this._storage.mt.addToMerkleTree(tmpIdentifier, MerkleTreeType.Claims, hi, hv);
-
-    const claimsTree = await this._storage.mt.getMerkleTreeByIdentifierAndType(
-      tmpIdentifier,
-      MerkleTreeType.Claims
-    );
 
     const ctr = await claimsTree.root();
 

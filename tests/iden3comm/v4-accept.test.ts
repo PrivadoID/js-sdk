@@ -36,6 +36,9 @@ describe('iden3comm accepts the V4 auth circuits', () => {
       expect(packer.isProfileSupported(profile('authV4'))).toBe(true);
       expect(packer.isProfileSupported(profile('authV4-8-32'))).toBe(true);
       expect(packer.isProfileSupported(profile('authV2'))).toBe(true);
+      expect(() => packer.isProfileSupported(profile('authV9'))).toThrow(
+        /Circuit 'authV9' not supported/
+      );
     });
 
     it('selects V4 when only V4 is accepted', () => {
