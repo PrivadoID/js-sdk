@@ -17,8 +17,8 @@ import {
 import { Proof, Hash, rootFromProof, verifyProof } from '@iden3/js-merkletree';
 import { Merklizer, Options } from '@iden3/js-jsonld-merklization';
 import { poseidon } from '@iden3/js-crypto';
-import { BN254, type Curve } from '../circuits/curves';
-import { JUBJUB_BN254, claimHiHv, poseidonForCurve } from '../kms';
+import { BN254, coreCurveFor, type Curve } from '../circuits/curves';
+import { JUBJUB_BN254, poseidonForCurve } from '../kms';
 import { CredentialRequest, CredentialStatusResolverRegistry } from '../credentials';
 import { getUserDIDFromCredential } from '../credentials/utils';
 import { byteEncoder, validateDIDDocumentAuth } from '../utils';
@@ -564,7 +564,7 @@ export class W3CCredential {
   ): Promise<boolean> {
     await validateDIDDocumentAuth(proof.issuerData.id, resolverURL, proof.issuerData.state.value);
     // root from proof == issuerData.state.claimsTreeRoot
-    const { hi, hv } = claimHiHv(coreClaim, curve);
+    const { hi, hv } = coreCurveFor(curve).hiHv(coreClaim);
     const rootFromProofValue = await rootFromProof(proof.mtp, hi, hv, curve);
     if (!rootFromProofValue.equals(proof.issuerData.state.claimsTreeRoot)) {
       throw new Error(

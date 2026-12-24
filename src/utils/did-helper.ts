@@ -4,7 +4,7 @@ import { Hash } from '@iden3/js-merkletree';
 import { DIDResolutionResult, VerificationMethod, DIDResolutionMetadata } from 'did-resolver';
 import { isAddress, keccak256 } from 'ethers';
 import { hexToBytes } from './encoding';
-import { BN254, type Curve } from '../circuits/curves';
+import { BN254, coreCurveFor, type Curve } from '../circuits/curves';
 
 /**
  * Supported DID Document Signatures
@@ -40,7 +40,7 @@ export function isGenesisState(did: DID, state: bigint | string, curve: Curve = 
 export function getIsGenesisStateById(id: Id, state: bigint, curve: Curve = BN254): boolean {
   const { method, blockchain, networkId } = DID.decodePartsFromId(id);
   const type = buildDIDType(method, blockchain, networkId);
-  const idFromState = Id.idGenesisFromIdenState(type, state, curve.modulus);
+  const idFromState = coreCurveFor(curve).idGenesisFromIdenState(type, state);
 
   return id.bigInt().toString() === idFromState.bigInt().toString();
 }

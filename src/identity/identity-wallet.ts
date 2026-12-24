@@ -6,7 +6,6 @@ import {
   KMS,
   KmsKeyId,
   KmsKeyType,
-  claimHiHv,
   poseidonForCurve
 } from '../kms';
 import {
@@ -18,7 +17,6 @@ import {
   DID,
   DidMethod,
   getUnixTimestamp,
-  Id,
   NetworkId,
   SchemaHash
 } from '@iden3/js-iden3-core';
@@ -57,7 +55,14 @@ import {
   pushHashesToRHS,
   TreesModel
 } from '../credentials';
-import { BN254, CircuitId, type Curve, StateTransitionInputs, TreeState } from '../circuits';
+import {
+  BN254,
+  CircuitId,
+  coreCurveFor,
+  type Curve,
+  StateTransitionInputs,
+  TreeState
+} from '../circuits';
 import { buildDIDFromEthPubKey, byteEncoder, isEthereumIdentity } from '../utils';
 import { Options } from '@iden3/js-jsonld-merklization';
 import { Signer, TransactionReceipt } from 'ethers';
@@ -614,11 +619,8 @@ export class IdentityWallet implements IIdentityWallet {
 
     const schemaHash = SchemaHash.authSchemaHash;
 
-    const authClaim = Claim.newClaim(
-      schemaHash,
-      ClaimOptions.withIndexDataInts(x, y, curve.modulus),
-      ClaimOptions.withRevocationNonce(BigInt(0))
-    );
+    const authClaim = Claim.newClaim(schemaHash, ClaimOptions.withRevocationNonce(BigInt(0)));
+    coreCurveFor(curve).setIndexDataInts(authClaim, x, y);
     authClaim.setRevocationNonce(BigInt(revNonce));
 
     return { authClaim, pubKey };
@@ -688,7 +690,7 @@ export class IdentityWallet implements IIdentityWallet {
 
     const { authClaim, pubKey } = await this.createAuthCoreClaim(revNonce, opts.seed, curve);
 
-    const { hi, hv } = claimHiHv(authClaim, curve);
+    const { hi, hv } = coreCurveFor(curve).hiHv(authClaim);
     await this._storage.mt.addToMerkleTree(tmpIdentifier, MerkleTreeType.Claims, hi, hv);
 
     const claimsTree = await this._storage.mt.getMerkleTreeByIdentifierAndType(
@@ -705,7 +707,7 @@ export class IdentityWallet implements IIdentityWallet {
       opts.blockchain || Blockchain.Polygon,
       opts.networkId || NetworkId.Amoy
     );
-    const identifier = Id.idGenesisFromIdenState(didType, currentState.bigInt(), curve.modulus);
+    const identifier = coreCurveFor(curve).idGenesisFromIdenState(didType, currentState.bigInt());
     const did = DID.parseFromId(identifier);
 
     await this._storage.mt.bindMerkleTreeToNewIdentifier(tmpIdentifier, did.string());
@@ -1037,7 +1039,7 @@ export class IdentityWallet implements IIdentityWallet {
     const rootOfRoots = await treesModel.rootsTree.root();
     const revocationRoot = await treesModel.revocationTree.root();
     // the claim is hashed in the field its tree hashes in
-    const { hi } = claimHiHv(coreClaim, curveFromName(claimsTree.curve.name));
+    const { hi } = coreCurveFor(curveFromName(claimsTree.curve.name)).hiHv(coreClaim);
     const { proof } = await claimsTree.generateProof(
       hi,
       treeState ? treeState.claimsRoot : claimsRoot
@@ -1187,7 +1189,7 @@ export class IdentityWallet implements IIdentityWallet {
 
     const coreClaim = await credential.toCoreClaim(coreClaimOpts);
 
-    const { hi, hv } = claimHiHv(coreClaim, issuerCurve);
+    const { hi, hv } = coreCurveFor(issuerCurve).hiHv(coreClaim);
     const coreClaimHash = poseidonForCurve(issuerCurve).hash([hi, hv]);
 
     const signature = await this.signChallenge(coreClaimHash, issuerAuthBJJCredential, issuerCurve);
@@ -1299,7 +1301,7 @@ export class IdentityWallet implements IIdentityWallet {
         throw new Error(VerifiableConstants.ERRORS.ID_WALLET_CORE_CLAIM_REQUIRED_IN_SIG_PROOF);
       }
 
-      const { hi, hv } = claimHiHv(coreClaim, issuerCurve);
+      const { hi, hv } = coreCurveFor(issuerCurve).hiHv(coreClaim);
       await this._storage.mt.addToMerkleTree(issuerDID.string(), MerkleTreeType.Claims, hi, hv);
     }
 
@@ -1605,7 +1607,7 @@ export class IdentityWallet implements IIdentityWallet {
 
     const { authClaim, pubKey } = await this.createAuthCoreClaim(nonce, seed, curve);
 
-    const { hi, hv } = claimHiHv(authClaim, curve);
+    const { hi, hv } = coreCurveFor(curve).hiHv(authClaim);
     await this._storage.mt.addToMerkleTree(did.string(), MerkleTreeType.Claims, hi, hv);
 
     // Calculate current state after adding credential to merkle tree

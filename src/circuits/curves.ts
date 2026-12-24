@@ -1,5 +1,7 @@
 import { BN254, type Curve } from '@iden3/js-jwz';
 import { BLS12381 } from '@iden3/js-jwz/bls12381';
+import { BN254 as CORE_BN254, type Curve as CoreCurve } from '@iden3/js-iden3-core';
+import { BLS12381 as CORE_BLS12381 } from '@iden3/js-iden3-core/bls12381';
 import { CircuitId } from './models';
 
 export { BN254, BLS12381 };
@@ -54,3 +56,14 @@ export const getCurveForCircuitId = (circuitId: string): Curve => {
   }
   return curve;
 };
+
+/**
+ * Maps a circuit curve to the js-iden3-core curve that owns claim slot ranges, claim hashes and
+ * genesis ids. The two libraries each define their own Curve class (and js-merkletree a third),
+ * so the bridge is by name, never by identity.
+ *
+ * @param curve - the curve, BN254 by default
+ * @returns the js-iden3-core curve of the same name
+ */
+export const coreCurveFor = (curve: Curve = BN254): CoreCurve =>
+  curve.name === BLS12381.name ? CORE_BLS12381 : CORE_BN254;

@@ -1,6 +1,6 @@
 import * as bn254 from '@iden3/js-crypto';
 import * as bls12381 from '@iden3/js-crypto/bls12381';
-import { checkBigIntInField, ElemBytes, type Claim } from '@iden3/js-iden3-core';
+import { checkBigIntInField } from '@iden3/js-iden3-core';
 import { KmsKeyType } from '../store/types';
 import { BLS12381, BN254, type Curve } from '../../circuits/curves';
 
@@ -104,19 +104,3 @@ export const poseidonForCurve = (curve: Curve = BN254): CurvePoseidon =>
  */
 export const jubjubKeyApiForCurve = (curve: Curve = BN254): JubjubKeyApi =>
   curve.name === BLS12381.name ? JUBJUB_BLS12381 : JUBJUB_BN254;
-
-/**
- * Hashes a core claim's index and value slots with a curve's Poseidon. `Claim.hiHv` always uses
- * BN254's, which rejects a slot at or above the BN254 modulus, so it cannot hash a BLS12-381 claim.
- *
- * @param claim - the core claim
- * @param curve - the curve the claim is hashed over, BN254 by default
- * @returns the claim's index hash and value hash
- */
-export const claimHiHv = (claim: Claim, curve: Curve = BN254): { hi: bigint; hv: bigint } => {
-  const poseidon = poseidonForCurve(curve);
-  return {
-    hi: poseidon.hash(ElemBytes.elemBytesToInts(claim.index)),
-    hv: poseidon.hash(ElemBytes.elemBytesToInts(claim.value))
-  };
-};
