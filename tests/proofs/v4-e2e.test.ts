@@ -62,6 +62,7 @@ import {
   ZeroKnowledgeProofRequest,
   byteEncoder,
   coreCurveFor,
+  type Curve,
   getKMSIdByAuthCredential,
   poseidonForCurve
 } from '../../src';
@@ -249,13 +250,14 @@ describe.runIf(haveV4).sequential('V4 end to end', () => {
       // the verification really is checking something: one altered public signal fails it
       const tampered = [...res.pub_signals];
       tampered[0] = '1';
+      expect(tampered[0]).not.toBe(res.pub_signals[0]);
       expect(
         await proofService.verifyProof({ proof: res.proof, pub_signals: tampered }, circuitId)
       ).toBe(false);
     });
   }
 
-  it('generates and verifies a credentialAtomicQueryV4 proof', async () => {
+  it('generates and verifies a credentialAtomicQueryV4 proof (credentialAtomicQueryV4-16-16-64)', async () => {
     const cred = await idWallet.issueCredential(issuerDID, claimRequest(), merklizeOpts);
     await credWallet.save(cred);
 
@@ -380,7 +382,8 @@ describe.runIf(haveV4).sequential('V4 end to end', () => {
         userDID,
         { credential: cred, skipRevocation: true }
       )
-    ).rejects.toThrow(/SMTVerifier/);
+      // the claim-path SMT inside the query processor, not the revocation-path one
+    ).rejects.toThrow(/SMTVerifier[\s\S]*ProcessQueryWithModifiers/);
   });
 
   // Pins the R20 limitation. This test asserts a FAILURE and must keep asserting it
@@ -394,16 +397,17 @@ describe.runIf(haveV4).sequential('V4 end to end', () => {
     // in memory the signature is the BLS12-381 object the issuer actually produced
     expect(() => JUBJUB_BLS12381.r8s((inMemory as BJJSignatureProof2021).signature)).not.toThrow();
 
-    let failed = false;
-    try {
-      const roundTripped = W3CCredential.fromJSON(JSON.parse(JSON.stringify(cred)));
-      // the issuer's claim signature is parsed by the BabyJubJub class regardless of curve
-      const sigProof = roundTripped.getBJJSignature2021Proof();
-      JUBJUB_BLS12381.r8s((sigProof as BJJSignatureProof2021).signature);
-    } catch {
-      failed = true;
-    }
-    expect(failed).toBe(true);
+    // serializing is fine; it is reading the credential back that breaks. Anything that
+    // throws on this line fails the test on its own message rather than being mistaken
+    // for the limitation below.
+    const json = JSON.parse(JSON.stringify(cred));
+
+    // `BJJSignatureProof2021.fromJSON` (src/verifiable/proof.ts) parses the issuer's claim
+    // signature with `Signature.newFromCompressed`, the BabyJubJub class, regardless of
+    // curve. The BLS12-381 signature bytes are outside the BabyJubJub field, so the parse
+    // throws 'unpackSignature failed' inside `W3CCredential.fromJSON` — the credential
+    // never even comes back, let alone with a readable signature.
+    expect(() => W3CCredential.fromJSON(json)).toThrow(/unpackSignature/);
   });
 
   // Task 11 left `toCoreClaim`'s curve change covered only by type checking. This pins it
@@ -428,7 +432,7 @@ describe.runIf(haveV4).sequential('V4 end to end', () => {
       await kms.publicKey(getKMSIdByAuthCredential(issuerAuth, BLS12381))
     );
 
-    const digestFor = (curve: typeof BLS12381) => {
+    const digestFor = (curve: Curve) => {
       const { hi, hv } = coreCurveFor(curve).hiHv(sigProof.coreClaim);
       return poseidonForCurve(curve).hash([hi, hv]);
     };

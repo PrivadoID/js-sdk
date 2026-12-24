@@ -62,19 +62,24 @@ for (const circuit of CIRCUITS) {
     missing.push(circuit);
     continue;
   }
-  copiedCircuits++;
   const to = path.join(targetDir, circuit);
   mkdirSync(to, { recursive: true });
+  let complete = true;
   for (const file of FILES) {
     const src = path.join(from, file);
     if (!existsSync(src)) {
       missing.push(`${circuit}/${file}`);
+      complete = false;
       continue;
     }
     copyFileSync(src, path.join(to, file));
     const size = statSync(src).size;
     copiedBytes += size;
     console.log(`copied ${circuit}/${file} (${mb(size)})`);
+  }
+  // only a circuit with all three files is usable, so a partial copy is not counted
+  if (complete) {
+    copiedCircuits++;
   }
 }
 

@@ -55,6 +55,9 @@ jobs:
       # credentialAtomicQueryV4-16-16-64, linkedMultiQuery3V2, linkedMultiQuery5V2 and
       # linkedMultiQueryV2 (circuit.wasm, circuit_final.zkey, verification_key.json each) is
       # published at circuits.privado.id, and fix the file name below to match it.
+      # Check the zip's layout first: the circuit directories must land directly in
+      # tests/proofs/testdata, as the V3 zips above do. If the zip nests a top-level
+      # folder, strip it, or v4-e2e.test.ts will silently skip instead of failing.
       # - name: Download V4 circuits
       #   run: wget https://circuits.privado.id/trusted-setup-v4.zip -P ./tests/proofs/testdata
       #
