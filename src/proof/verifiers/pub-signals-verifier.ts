@@ -13,7 +13,9 @@ import {
   LinkedMultiQueryPubSignals,
   BaseConfig,
   Operators,
-  getCurveForCircuitId
+  getCurveForCircuitId,
+  BLS12381,
+  Curve
 } from '../../circuits';
 import {
   checkQueryRequest,
@@ -378,12 +380,13 @@ export class PubSignalsVerifier {
   private credentialAtomicQueryV3BetaVerify = async (
     ctx: VerifyContext & { circuitId?: CircuitId },
     mtLevel?: number,
-    mtLevelClaim?: number
+    mtLevelClaim?: number,
+    curve?: Curve
   ): Promise<BaseConfig> => {
     const v3PubSignals = new AtomicQueryV3PubSignals({
       mtLevel,
       mtLevelClaim,
-      curve: ctx.circuitId ? getCurveForCircuitId(ctx.circuitId) : undefined
+      curve: curve ?? (ctx.circuitId ? getCurveForCircuitId(ctx.circuitId) : undefined)
     }).pubSignalsUnmarshal(byteEncoder.encode(JSON.stringify(ctx.pubSignals)));
 
     return await this.performQueryVerificationV3(ctx, {
@@ -400,16 +403,29 @@ export class PubSignalsVerifier {
     ctx: VerifyContext
   ): Promise<BaseConfig> => this.credentialAtomicQueryV3BetaVerify(ctx, 16, 16);
 
-  private authV2Verify = async ({
-    sender,
-    challenge,
-    pubSignals,
-    opts,
-    circuitId
-  }: VerifyContext & { circuitId?: CircuitId }): Promise<BaseConfig> => {
-    let authV2PubSignals = new AuthV2PubSignals({
-      curve: circuitId ? getCurveForCircuitId(circuitId) : undefined
-    });
+  private credentialAtomicQueryV4Verify = async (ctx: VerifyContext): Promise<BaseConfig> =>
+    this.credentialAtomicQueryV3BetaVerify(ctx, undefined, undefined, BLS12381);
+
+  private credentialAtomicQueryV4_16_16_64Verify = async (
+    ctx: VerifyContext
+  ): Promise<BaseConfig> => this.credentialAtomicQueryV3BetaVerify(ctx, 16, 16, BLS12381);
+
+  private authV2Verify = async (
+    ctx: VerifyContext & { circuitId?: CircuitId }
+  ): Promise<BaseConfig> =>
+    this.verifyAuth(ctx, ctx.circuitId ? getCurveForCircuitId(ctx.circuitId) : undefined);
+
+  private authV4Verify = async (ctx: VerifyContext): Promise<BaseConfig> =>
+    this.verifyAuth(ctx, BLS12381);
+
+  private authV4_8_32Verify = async (ctx: VerifyContext): Promise<BaseConfig> =>
+    this.verifyAuth(ctx, BLS12381);
+
+  private verifyAuth = async (
+    { sender, challenge, pubSignals, opts }: VerifyContext,
+    curve?: Curve
+  ): Promise<BaseConfig> => {
+    let authV2PubSignals = new AuthV2PubSignals({ curve });
     authV2PubSignals = authV2PubSignals.pubSignalsUnmarshal(
       byteEncoder.encode(JSON.stringify(pubSignals))
     );
@@ -536,6 +552,15 @@ export class PubSignalsVerifier {
     this.linkedMultiQueryNVerify(ctx, 5);
 
   private linkedMultiQuery3Verify = async (ctx: VerifyContext): Promise<BaseConfig> =>
+    this.linkedMultiQueryNVerify(ctx, 3);
+
+  private linkedMultiQueryV2Verify = async (ctx: VerifyContext): Promise<BaseConfig> =>
+    this.linkedMultiQueryNVerify(ctx, 10);
+
+  private linkedMultiQuery5V2Verify = async (ctx: VerifyContext): Promise<BaseConfig> =>
+    this.linkedMultiQueryNVerify(ctx, 5);
+
+  private linkedMultiQuery3V2Verify = async (ctx: VerifyContext): Promise<BaseConfig> =>
     this.linkedMultiQueryNVerify(ctx, 3);
 
   private verifyIdOwnership = (
