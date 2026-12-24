@@ -12,3 +12,4 @@ export * from './state-transition';
 export * from './linked-multi-query';
 export * from './auth-v3';
 export * from './validator';
+export * from './curves';

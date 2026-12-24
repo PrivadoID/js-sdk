@@ -85,6 +85,13 @@ export const circuitValidator: {
     mtLevel: 8,
     mtLevelClaim: 32
   },
+  [CircuitId.AuthV4]: { ...noQueriesValidation, unmarshaller: AuthV2PubSignals },
+  [CircuitId.AuthV4_8_32]: {
+    ...noQueriesValidation,
+    unmarshaller: AuthV2PubSignals,
+    mtLevel: 8,
+    mtLevelClaim: 32
+  },
   [CircuitId.StateTransition]: noQueriesValidation,
   [CircuitId.LinkedMultiQuery10]: {
     validation: { maxQueriesCount: 10, supportedOperations: allOperations }
@@ -123,6 +130,23 @@ export const circuitValidator: {
         queryCount: 5,
         targetCircuitId: (CircuitId.LinkedMultiQueryStable + '5') as CircuitId
       }
+    ]
+  },
+  [CircuitId.AtomicQueryV4]: {
+    ...credentialAtomicQueryV3Validation,
+    subVersions: [
+      {
+        mtLevel: 16,
+        mtLevelClaim: 16,
+        targetCircuitId: (CircuitId.AtomicQueryV4 + '-16-16-64') as CircuitId
+      }
+    ]
+  },
+  [CircuitId.LinkedMultiQueryV2]: {
+    validation: { maxQueriesCount: 10, supportedOperations: allOperations },
+    subVersions: [
+      { queryCount: 3, targetCircuitId: 'linkedMultiQuery3V2' as CircuitId },
+      { queryCount: 5, targetCircuitId: 'linkedMultiQuery5V2' as CircuitId }
     ]
   }
 };

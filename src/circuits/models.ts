@@ -97,6 +97,10 @@ export enum CircuitId {
   AuthV3 = 'authV3',
   // AuthV3_8_32 is a type that must be used for authV3-8-32.circom
   AuthV3_8_32 = 'authV3-8-32',
+  // AuthV4 is a type that must be used for authV4.circom
+  AuthV4 = 'authV4',
+  // AuthV4_8_32 is a type that must be used for authV4-8-32.circom
+  AuthV4_8_32 = 'authV4-8-32',
   // StateTransition is a type that must be used for stateTransition.circom
   StateTransition = 'stateTransition',
   // AtomicQueryMTPV2 is a type for credentialAtomicQueryMTPV2.circom
@@ -123,7 +127,13 @@ export enum CircuitId {
 
   AtomicQueryV3OnChainStable = 'credentialAtomicQueryV3OnChain',
 
-  LinkedMultiQueryStable = 'linkedMultiQuery'
+  LinkedMultiQueryStable = 'linkedMultiQuery',
+
+  // AtomicQueryV4 is a type for credentialAtomicQueryV4.circom
+  AtomicQueryV4 = 'credentialAtomicQueryV4',
+
+  // LinkedMultiQueryV2 is a type for linkedMultiQueryV2.circom
+  LinkedMultiQueryV2 = 'linkedMultiQueryV2'
 }
 
 /**
