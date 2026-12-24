@@ -1,5 +1,6 @@
 import { InMemoryDB, Merkletree, str2Bytes } from '@iden3/js-merkletree';
-import { IdentityMerkleTreeMetaInformation, MerkleTreeType } from '../entities/mt';
+import { IdentityMerkleTreeMetaInformation, MerkleTreeType, curveFromName } from '../entities/mt';
+import { BN254, Curve } from '../../circuits/curves';
 import * as uuid from 'uuid';
 
 import { IMerkleTreeStorage } from '../interfaces/merkletree';
@@ -45,7 +46,8 @@ export class InMemoryMerkleTreeStorage implements IMerkleTreeStorage {
 
   /** create trees in the  memory*/
   async createIdentityMerkleTrees(
-    identifier: string
+    identifier: string,
+    curve: Curve = BN254
   ): Promise<IdentityMerkleTreeMetaInformation[]> {
     if (!identifier) {
       identifier = `${uuid.v4()}`;
@@ -60,9 +62,19 @@ export class InMemoryMerkleTreeStorage implements IMerkleTreeStorage {
     const treesMeta: IdentityMerkleTreeMetaInformation[] = [];
     MERKLE_TREE_TYPES.forEach((t) => {
       const treeId = identifier.concat('+' + t.toString());
-      const tree = new Merkletree(new InMemoryDB(str2Bytes(treeId)), true, this.mtDepth);
+      const metaInfo: IdentityMerkleTreeMetaInformation = {
+        treeId,
+        identifier: identifier,
+        type: t,
+        ...(curve.name !== BN254.name && { curve: curve.name })
+      };
+      const tree = new Merkletree(
+        new InMemoryDB(str2Bytes(treeId)),
+        true,
+        this.mtDepth,
+        curveFromName(metaInfo.curve)
+      );
 
-      const metaInfo = { treeId, identifier: identifier, type: t };
       this._data[identifier].push({ tree, metaInfo });
 
       treesMeta.push(metaInfo);

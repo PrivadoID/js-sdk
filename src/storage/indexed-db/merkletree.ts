@@ -1,6 +1,7 @@
 import { createStore, UseStore, get, set, del } from 'idb-keyval';
 import { IndexedDBStorage, Merkletree, str2Bytes } from '@iden3/js-merkletree';
-import { IdentityMerkleTreeMetaInformation, MerkleTreeType } from '../entities/mt';
+import { IdentityMerkleTreeMetaInformation, MerkleTreeType, curveFromName } from '../entities/mt';
+import { BN254, Curve } from '../../circuits/curves';
 import * as uuid from 'uuid';
 
 import { IMerkleTreeStorage } from '../interfaces/merkletree';
@@ -42,7 +43,8 @@ export class MerkleTreeIndexedDBStorage implements IMerkleTreeStorage {
 
   /** creates a tree in the indexed db storage */
   async createIdentityMerkleTrees(
-    identifier: string
+    identifier: string,
+    curve: Curve = BN254
   ): Promise<IdentityMerkleTreeMetaInformation[]> {
     if (!identifier) {
       identifier = `${uuid.v4()}`;
@@ -53,7 +55,7 @@ export class MerkleTreeIndexedDBStorage implements IMerkleTreeStorage {
         `Present merkle tree meta information in the store for current identifier ${identifier}`
       );
     }
-    const treesMeta = createMerkleTreeMetaInfo(identifier);
+    const treesMeta = createMerkleTreeMetaInfo(identifier, curve);
     await set(identifier, treesMeta, this._merkleTreeMetaStore);
     return treesMeta;
   }
@@ -91,7 +93,12 @@ export class MerkleTreeIndexedDBStorage implements IMerkleTreeStorage {
     if (!resultMeta) {
       throw err;
     }
-    return new Merkletree(new IndexedDBStorage(str2Bytes(resultMeta.treeId)), true, this._mtDepth);
+    return new Merkletree(
+      new IndexedDBStorage(str2Bytes(resultMeta.treeId)),
+      true,
+      this._mtDepth,
+      curveFromName(resultMeta.curve)
+    );
   }
   /** adds to merkle tree in the indexed db storage */
   async addToMerkleTree(
@@ -115,7 +122,8 @@ export class MerkleTreeIndexedDBStorage implements IMerkleTreeStorage {
     const tree = new Merkletree(
       new IndexedDBStorage(str2Bytes(resultMeta.treeId)),
       true,
-      this._mtDepth
+      this._mtDepth,
+      curveFromName(resultMeta.curve)
     );
 
     await tree.add(hindex, hvalue);

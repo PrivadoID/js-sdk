@@ -4,6 +4,7 @@ import { IdentityMerkleTreeMetaInformation, MerkleTreeType } from './entities';
 import { sha256 } from 'ethers';
 import canonicalizeData from 'canonicalize';
 import { byteEncoder } from '../utils';
+import { BN254, Curve } from '../circuits/curves';
 
 export const MERKLE_TREE_TYPES: MerkleTreeType[] = [
   MerkleTreeType.Claims,
@@ -12,13 +13,20 @@ export const MERKLE_TREE_TYPES: MerkleTreeType[] = [
 ];
 
 export const createMerkleTreeMetaInfo = (
-  identifier: string
+  identifier: string,
+  curve: Curve = BN254
 ): IdentityMerkleTreeMetaInformation[] => {
   const treesMeta: IdentityMerkleTreeMetaInformation[] = [];
   for (let index = 0; index < MERKLE_TREE_TYPES.length; index++) {
     const mType = MERKLE_TREE_TYPES[index];
     const treeId = `${identifier}+${mType}`;
-    treesMeta.push({ treeId, identifier, type: mType });
+    // the curve is written only when it is not BN254, so existing stored shapes are unchanged
+    treesMeta.push({
+      treeId,
+      identifier,
+      type: mType,
+      ...(curve.name !== BN254.name && { curve: curve.name })
+    });
   }
   return treesMeta;
 };

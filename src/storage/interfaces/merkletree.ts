@@ -1,4 +1,5 @@
 import { Merkletree } from '@iden3/js-merkletree';
+import { Curve } from '../../circuits/curves';
 import { IdentityMerkleTreeMetaInformation, MerkleTreeType } from '../entities/mt';
 
 /**
@@ -12,9 +13,13 @@ export interface IMerkleTreeStorage {
    * creates merkle tree in the storage
    *
    * @param {string} identifier
+   * @param {Curve} [curve] - curve the trees hash in, BN254 by default
    * @returns `Promise<IdentityMerkleTreeMetaInformation[]>`
    */
-  createIdentityMerkleTrees(identifier: string): Promise<IdentityMerkleTreeMetaInformation[]>;
+  createIdentityMerkleTrees(
+    identifier: string,
+    curve?: Curve
+  ): Promise<IdentityMerkleTreeMetaInformation[]>;
 
   /**
    * adds entry to merkle tree
