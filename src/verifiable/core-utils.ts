@@ -1,3 +1,4 @@
+import { Curve } from '../circuits/curves';
 import { BytesHelper, SchemaHash } from '@iden3/js-iden3-core';
 import { Merklizer, Options, Path } from '@iden3/js-jsonld-merklization';
 import { byteDecoder, hexToBytes } from '../utils';
@@ -27,6 +28,8 @@ export interface CoreClaimCreationOptions {
   merklizedRootPosition: string;
   updatable: boolean;
   merklizeOpts?: Options;
+  /** curve whose field the slots are range checked against, BN254 by default */
+  curve?: Curve;
 }
 
 /**

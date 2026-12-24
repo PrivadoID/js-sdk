@@ -18,7 +18,7 @@ import { Proof, Hash, rootFromProof, verifyProof } from '@iden3/js-merkletree';
 import { Merklizer, Options } from '@iden3/js-jsonld-merklization';
 import { poseidon } from '@iden3/js-crypto';
 import { BN254, type Curve } from '../circuits/curves';
-import { JUBJUB_BN254, poseidonForCurve } from '../kms';
+import { JUBJUB_BN254, claimHiHv, poseidonForCurve } from '../kms';
 import { CredentialRequest, CredentialStatusResolverRegistry } from '../credentials';
 import { getUserDIDFromCredential } from '../credentials/utils';
 import { byteEncoder, validateDIDDocumentAuth } from '../utils';
@@ -289,10 +289,12 @@ export class W3CCredential {
     }
 
     const schemaHash = calculateCoreSchemaHash(byteEncoder.encode(credentialType));
+    // slots are range checked against the issuer's field; BN254 unless the caller says otherwise
+    const q = (opts.curve ?? BN254).modulus;
     const claim = Claim.newClaim(
       schemaHash,
-      ClaimOptions.withIndexDataBytes(slots.indexA, slots.indexB),
-      ClaimOptions.withValueDataBytes(slots.valueA, slots.valueB),
+      ClaimOptions.withIndexDataBytes(slots.indexA, slots.indexB, q),
+      ClaimOptions.withValueDataBytes(slots.valueA, slots.valueB, q),
       ClaimOptions.withRevocationNonce(BigInt(opts.revNonce)),
       ClaimOptions.withVersion(opts.version)
     );
@@ -386,7 +388,7 @@ export class W3CCredential {
       throw new Error(`can't get core claim`);
     }
 
-    await this.verifyCoreClaimMatch(coreClaim, opts?.merklizeOptions);
+    await this.verifyCoreClaimMatch(coreClaim, opts?.merklizeOptions, opts?.curve);
 
     switch (proofType) {
       case ProofType.BJJSignature: {
@@ -407,7 +409,8 @@ export class W3CCredential {
         return this.verifyIden3SparseMerkleTreeProof(
           proof as Iden3SparseMerkleTreeProof,
           coreClaim,
-          resolverURL
+          resolverURL,
+          opts?.curve
         );
       }
       default: {
@@ -440,7 +443,11 @@ export class W3CCredential {
     return proofsValid.every((v) => v);
   }
 
-  private async verifyCoreClaimMatch(coreClaim: Claim, merklizeOpts?: Options) {
+  private async verifyCoreClaimMatch(
+    coreClaim: Claim,
+    merklizeOpts?: Options,
+    curve: Curve = BN254
+  ) {
     let merklizedRootPosition = '';
 
     const merklizedPosition = coreClaim.getMerklizedPosition();
@@ -476,7 +483,8 @@ export class W3CCredential {
       merklizedRootPosition,
       subjectPosition,
       updatable: coreClaim.getFlagUpdatable(),
-      merklizeOpts: merklizeOpts
+      merklizeOpts: merklizeOpts,
+      curve
     };
 
     const credentialCoreClaim = await this.toCoreClaim(coreClaimOpts);
@@ -551,12 +559,13 @@ export class W3CCredential {
   private async verifyIden3SparseMerkleTreeProof(
     proof: Iden3SparseMerkleTreeProof,
     coreClaim: Claim,
-    resolverURL: string
+    resolverURL: string,
+    curve: Curve = BN254
   ): Promise<boolean> {
     await validateDIDDocumentAuth(proof.issuerData.id, resolverURL, proof.issuerData.state.value);
     // root from proof == issuerData.state.claimsTreeRoot
-    const { hi, hv } = coreClaim.hiHv();
-    const rootFromProofValue = await rootFromProof(proof.mtp, hi, hv);
+    const { hi, hv } = claimHiHv(coreClaim, curve);
+    const rootFromProofValue = await rootFromProof(proof.mtp, hi, hv, curve);
     if (!rootFromProofValue.equals(proof.issuerData.state.claimsTreeRoot)) {
       throw new Error(
         'verifyIden3SparseMerkleTreeProof: root from proof not equal to issuer data claims tree root'
@@ -681,4 +690,6 @@ export interface RevocationStatus {
 export interface W3CProofVerificationOptions {
   credStatusResolverRegistry?: CredentialStatusResolverRegistry;
   merklizeOptions?: Options;
+  /** curve the issuer's claims tree hashes in, BN254 by default */
+  curve?: Curve;
 }

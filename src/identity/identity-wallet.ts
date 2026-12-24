@@ -1172,19 +1172,21 @@ export class IdentityWallet implements IIdentityWallet {
       issuerDID
     );
 
+    // the issuer's trees record the curve they hash in; absent curve metadata means BN254
+    const issuerCurve = curveFromName(issuerRoots.claimsTree.curve.name);
+
     const coreClaimOpts: CoreClaimCreationOptions = {
       revNonce: req.revocationOpts.nonce,
       subjectPosition: req.subjectPosition,
       merklizedRootPosition: req.merklizedRootPosition ?? MerklizedRootPosition.None,
       updatable: false,
       version: 0,
-      merklizeOpts: { ...opts, documentLoader: loader }
+      merklizeOpts: { ...opts, documentLoader: loader },
+      curve: issuerCurve
     };
 
     const coreClaim = await credential.toCoreClaim(coreClaimOpts);
 
-    // the issuer's trees record the curve they hash in; absent curve metadata means BN254
-    const issuerCurve = curveFromName(issuerRoots.claimsTree.curve.name);
     const { hi, hv } = claimHiHv(coreClaim, issuerCurve);
     const coreClaimHash = poseidonForCurve(issuerCurve).hash([hi, hv]);
 

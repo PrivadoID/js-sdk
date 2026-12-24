@@ -4,6 +4,7 @@ import { Hash } from '@iden3/js-merkletree';
 import { DIDResolutionResult, VerificationMethod, DIDResolutionMetadata } from 'did-resolver';
 import { isAddress, keccak256 } from 'ethers';
 import { hexToBytes } from './encoding';
+import { BN254, type Curve } from '../circuits/curves';
 
 /**
  * Supported DID Document Signatures
@@ -17,14 +18,15 @@ export enum DIDDocumentSignature {
  *
  * @param {DID} did - did
  * @param {bigint|string} state  - hash on bigInt or hex string format
+ * @param {Curve} [curve] - curve the state is hashed over, BN254 by default
  * @returns boolean
  */
-export function isGenesisState(did: DID, state: bigint | string): boolean {
+export function isGenesisState(did: DID, state: bigint | string, curve: Curve = BN254): boolean {
   if (typeof state === 'string') {
     state = Hash.fromHex(state).bigInt();
   }
   const id = DID.idFromDID(did);
-  return getIsGenesisStateById(id, state);
+  return getIsGenesisStateById(id, state, curve);
 }
 
 /**
@@ -32,12 +34,13 @@ export function isGenesisState(did: DID, state: bigint | string): boolean {
  *
  * @param {Id} id - id
  * @param {bigint} state  - hash as bigint
+ * @param {Curve} [curve] - curve the state is hashed over, BN254 by default
  * @returns boolean
  */
-export function getIsGenesisStateById(id: Id, state: bigint): boolean {
+export function getIsGenesisStateById(id: Id, state: bigint, curve: Curve = BN254): boolean {
   const { method, blockchain, networkId } = DID.decodePartsFromId(id);
   const type = buildDIDType(method, blockchain, networkId);
-  const idFromState = Id.idGenesisFromIdenState(type, state);
+  const idFromState = Id.idGenesisFromIdenState(type, state, curve.modulus);
 
   return id.bigInt().toString() === idFromState.bigInt().toString();
 }
