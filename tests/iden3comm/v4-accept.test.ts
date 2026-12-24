@@ -47,6 +47,18 @@ describe('iden3comm accepts the V4 auth circuits', () => {
       );
     });
 
+    it('selects authV4-8-32 when only it is accepted, and prefers it to authV4', () => {
+      const mgr = new PackageManager();
+      mgr.registerPackers([packer]);
+      expect(getDefaultZKProvingMethodAlg(mgr, undefined, [profile('authV4-8-32')]).circuitId).toBe(
+        'authV4-8-32'
+      );
+      expect(
+        getDefaultZKProvingMethodAlg(mgr, undefined, [profile('authV4'), profile('authV4-8-32')])
+          .circuitId
+      ).toBe('authV4-8-32');
+    });
+
     it('V3 still wins when both V3 and V4 are accepted', () => {
       const mgr = new PackageManager();
       mgr.registerPackers([packer]);

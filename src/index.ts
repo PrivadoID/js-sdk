@@ -2,8 +2,14 @@
 // js-jwz's bls12381 entry is a separate bundle with its own registry and cannot do this itself.
 // The bundle is a single module, so nothing outside it can call Token.parse until this has run.
 import { proving } from '@iden3/js-jwz';
-import { AuthV4Groth16Alg, provingMethodGroth16AuthV4Instance } from '@iden3/js-jwz/bls12381';
+import {
+  AuthV4Groth16Alg,
+  AuthV4_8_32Groth16Alg,
+  provingMethodGroth16AuthV4Instance,
+  provingMethodGroth16AuthV4_8_32Instance
+} from '@iden3/js-jwz/bls12381';
 proving.registerProvingMethod(AuthV4Groth16Alg, () => provingMethodGroth16AuthV4Instance);
+proving.registerProvingMethod(AuthV4_8_32Groth16Alg, () => provingMethodGroth16AuthV4_8_32Instance);
 
 export * from './identity';
 export * from './credentials';
