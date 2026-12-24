@@ -326,9 +326,10 @@ export interface IIdentityWallet {
    *
    * @param {bigint} payload - big number in Field
    * @param {W3CCredential} credential - Auth BJJ credential
+   * @param {Curve} [curve] - curve the credential's key lives on, BN254 by default
    * @returns `Promise<Signature>` - the signature object with R8 and S params
    */
-  signChallenge(payload: bigint, credential: W3CCredential): Promise<Signature>;
+  signChallenge(payload: bigint, credential: W3CCredential, curve?: Curve): Promise<Signature>;
 
   /**
    *
@@ -1095,7 +1096,7 @@ export class IdentityWallet implements IIdentityWallet {
     credential: W3CCredential,
     curve: Curve = BN254
   ): Promise<Signature> {
-    const keyKMSId = getKMSIdByAuthCredential(credential);
+    const keyKMSId = getKMSIdByAuthCredential(credential, curve);
     const payload = poseidonForCurve(curve).hashBytes(message);
 
     const signature = await this._kms.sign(keyKMSId, BytesHelper.intToBytes(payload));
@@ -1104,8 +1105,12 @@ export class IdentityWallet implements IIdentityWallet {
   }
 
   /** {@inheritDoc IIdentityWallet.signChallenge} */
-  async signChallenge(challenge: bigint, credential: W3CCredential): Promise<Signature> {
-    const keyKMSId = getKMSIdByAuthCredential(credential);
+  async signChallenge(
+    challenge: bigint,
+    credential: W3CCredential,
+    curve: Curve = BN254
+  ): Promise<Signature> {
+    const keyKMSId = getKMSIdByAuthCredential(credential, curve);
 
     const signature = await this._kms.sign(keyKMSId, BytesHelper.intToBytes(challenge));
 
@@ -1171,12 +1176,10 @@ export class IdentityWallet implements IIdentityWallet {
     const { hi, hv } = coreClaim.hiHv();
 
     // the issuer's trees record the curve they hash in; absent curve metadata means BN254
-    const coreClaimHash = poseidonForCurve(curveFromName(issuerRoots.claimsTree.curve.name)).hash([
-      hi,
-      hv
-    ]);
+    const issuerCurve = curveFromName(issuerRoots.claimsTree.curve.name);
+    const coreClaimHash = poseidonForCurve(issuerCurve).hash([hi, hv]);
 
-    const signature = await this.signChallenge(coreClaimHash, issuerAuthBJJCredential);
+    const signature = await this.signChallenge(coreClaimHash, issuerAuthBJJCredential, issuerCurve);
 
     if (!issuerAuthBJJCredential.proof) {
       throw new Error(

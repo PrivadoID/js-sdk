@@ -15,6 +15,7 @@ import {
   Operators,
   getCurveForCircuitId,
   BLS12381,
+  BN254,
   Curve
 } from '../../circuits';
 import {
@@ -454,7 +455,8 @@ export class PubSignalsVerifier {
 
   private linkedMultiQueryNVerify = async (
     { query, verifiablePresentation, pubSignals }: VerifyContext,
-    queryCount: number
+    queryCount: number,
+    curve: Curve = BN254
   ): Promise<BaseConfig> => {
     let multiQueryPubSignals = new LinkedMultiQueryPubSignals(queryCount);
 
@@ -503,7 +505,9 @@ export class PubSignalsVerifier {
         merklized,
         0,
         0,
-        0
+        0,
+        // the query hash must be computed in the field the circuit was compiled over
+        curve
       );
       request.push({ queryHash, queryMeta });
     }
@@ -555,13 +559,13 @@ export class PubSignalsVerifier {
     this.linkedMultiQueryNVerify(ctx, 3);
 
   private linkedMultiQueryV2Verify = async (ctx: VerifyContext): Promise<BaseConfig> =>
-    this.linkedMultiQueryNVerify(ctx, 10);
+    this.linkedMultiQueryNVerify(ctx, 10, BLS12381);
 
   private linkedMultiQuery5V2Verify = async (ctx: VerifyContext): Promise<BaseConfig> =>
-    this.linkedMultiQueryNVerify(ctx, 5);
+    this.linkedMultiQueryNVerify(ctx, 5, BLS12381);
 
   private linkedMultiQuery3V2Verify = async (ctx: VerifyContext): Promise<BaseConfig> =>
-    this.linkedMultiQueryNVerify(ctx, 3);
+    this.linkedMultiQueryNVerify(ctx, 3, BLS12381);
 
   private verifyIdOwnership = (
     sender: string,

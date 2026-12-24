@@ -32,6 +32,8 @@ export interface JubjubKeyApi {
   publicKeyFromHex(hex: string): JubjubPublicKey;
   signatureFromCompressed(buf: Uint8Array): JubjubSignature;
   xy(pub: JubjubPublicKey): [bigint, bigint];
+  /** The inverse of `xy`: rebuilds a public key from its affine coordinates. */
+  publicKeyFromXY(x: bigint, y: bigint): JubjubPublicKey;
   inField(v: bigint): boolean;
 }
 
@@ -44,6 +46,7 @@ export const JUBJUB_BN254: JubjubKeyApi = {
     const [x, y] = (pub as bn254.PublicKey).p;
     return [x, y];
   },
+  publicKeyFromXY: (x, y) => new bn254.PublicKey([x, y]),
   inField: checkBigIntInField
 };
 
@@ -56,6 +59,7 @@ export const JUBJUB_BLS12381: JubjubKeyApi = {
     const { x, y } = (pub as bls12381.PublicKey).p;
     return [x, y];
   },
+  publicKeyFromXY: (x, y) => new bls12381.PublicKey(new bls12381.Point(x, y)),
   // bls12381 exports no field helper; Q is the scalar field modulus (not ORDER / SUB_ORDER)
   inField: (v) => v >= 0n && v < bls12381.Q
 };

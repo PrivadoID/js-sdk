@@ -23,6 +23,7 @@ import {
   Query,
   TreeState,
   circuitValidator,
+  getCurveForCircuitId,
   getOperatorNameByValue
 } from '../../circuits';
 import {
@@ -258,7 +259,11 @@ export class InputGenerator {
 
     const authPrepared = await this.prepareAuthBJJCredential(genesisDID);
 
-    const signature = await this._identityWallet.signChallenge(challenge, authPrepared.credential);
+    const signature = await this._identityWallet.signChallenge(
+      challenge,
+      authPrepared.credential,
+      getCurveForCircuitId(proofReq.circuitId)
+    );
     const id = DID.idFromDID(genesisDID);
     const stateProof = await this._stateStorage.getGISTProof(id.bigInt());
 
@@ -329,7 +334,8 @@ export class InputGenerator {
     }
     const signature = await this._identityWallet.signChallenge(
       params.challenge,
-      authInfo.credential
+      authInfo.credential,
+      getCurveForCircuitId(proofReq.circuitId)
     );
 
     circuitInputs.signature = signature;
@@ -446,7 +452,8 @@ export class InputGenerator {
 
     const signature = await this._identityWallet.signChallenge(
       params.challenge,
-      authInfo.credential
+      authInfo.credential,
+      getCurveForCircuitId(proofReq.circuitId)
     );
 
     circuitInputs.signature = signature;
@@ -658,7 +665,8 @@ export class InputGenerator {
 
       const signature = await this._identityWallet.signChallenge(
         circuitInputs.challenge,
-        authPrepared.credential
+        authPrepared.credential,
+        getCurveForCircuitId(proofReq.circuitId)
       );
 
       circuitInputs.authClaim = authClaimData.claim;

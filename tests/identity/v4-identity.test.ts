@@ -1,5 +1,5 @@
 import { describe, expect, it, beforeEach } from 'vitest';
-import { Blockchain, DidMethod, NetworkId } from '@iden3/js-iden3-core';
+import { Blockchain, BytesHelper, DidMethod, NetworkId } from '@iden3/js-iden3-core';
 import {
   BjjProvider,
   BLS12381,
@@ -12,12 +12,15 @@ import {
   IdentityCreationOptions,
   IdentityWallet,
   InMemoryPrivateKeyStore,
+  JUBJUB_BLS12381,
   KMS,
   KmsKeyType,
   MerkleTreeType,
   RHSResolver,
   Sec256k1Provider,
-  byteEncoder
+  W3CCredential,
+  byteEncoder,
+  getKMSIdByAuthCredential
 } from '../../src';
 import { MOCK_STATE_STORAGE, getInMemoryDataStorage } from '../helpers';
 
@@ -50,6 +53,28 @@ const BN254_PINS = [
   }
 ];
 
+/**
+ * KMS key paths pinned from `getKMSIdByAuthCredential` *before* it learned about
+ * curves (commit 1e7aea0, called with one argument). Existing wallets resolve real
+ * keys through this function, so these must never change.
+ */
+const BN254_KMS_PINS = [
+  {
+    name: 'SEED_ISSUER',
+    x: BN254_PINS[0].x,
+    y: BN254_PINS[0].y,
+    type: 'BJJ',
+    id: 'BJJ:27eb6114eeff7eb030b34d1db28b46d61cb6d7efbec190a0b1c1664664ced88f'
+  },
+  {
+    name: 'SEED_USER',
+    x: BN254_PINS[1].x,
+    y: BN254_PINS[1].y,
+    type: 'BJJ',
+    id: 'BJJ:50e05929484283e4a0d7a448222c10e19fe4d9638e57507fea2551119f60342e'
+  }
+];
+
 const SEED = byteEncoder.encode('v4seedv4seedv4seedv4seedv4seedv4');
 
 const registerJubjubProviders = (): KMS => {
@@ -71,6 +96,7 @@ describe('v4 identity', () => {
   let credWallet: ICredentialWallet;
   let idWallet: IdentityWallet;
   let dataStorage: IDataStorage;
+  let kms: KMS;
 
   const opts: IdentityCreationOptions = {
     method: DidMethod.Iden3,
@@ -91,7 +117,8 @@ describe('v4 identity', () => {
       new RHSResolver(dataStorage.states)
     );
     credWallet = new CredentialWallet(dataStorage, resolvers);
-    idWallet = new IdentityWallet(registerJubjubProviders(), dataStorage, credWallet);
+    kms = registerJubjubProviders();
+    idWallet = new IdentityWallet(kms, dataStorage, credWallet);
   });
 
   it('creates an identity whose trees and state are bls12381', async () => {
@@ -112,7 +139,8 @@ describe('v4 identity', () => {
       new RHSResolver(dataStorage.states)
     );
     credWallet = new CredentialWallet(dataStorage, resolvers);
-    idWallet = new IdentityWallet(registerJubjubProviders(), dataStorage, credWallet);
+    kms = registerJubjubProviders();
+    idWallet = new IdentityWallet(kms, dataStorage, credWallet);
 
     const b = await idWallet.createIdentity({ ...opts, seed: SEED, curve: BLS12381 });
     expect(a.did.string()).not.toBe(b.did.string());
@@ -154,4 +182,55 @@ describe('v4 identity', () => {
       expect(credential.credentialSubject.y).toBe(pin.y);
     });
   }
+
+  describe('getKMSIdByAuthCredential', () => {
+    const authCredential = (x: string, y: string): W3CCredential => {
+      const credential = new W3CCredential();
+      credential.type = ['VerifiableCredential', 'AuthBJJCredential'];
+      credential.credentialSubject = { x, y };
+      return credential;
+    };
+
+    for (const pin of BN254_KMS_PINS) {
+      it(`resolves the pinned bn254 key path for ${pin.name} with no curve given`, () => {
+        const id = getKMSIdByAuthCredential(authCredential(pin.x, pin.y));
+        expect(id.type).toBe(pin.type);
+        expect(id.id).toBe(pin.id);
+        // passing BN254 explicitly must be the same thing
+        expect(getKMSIdByAuthCredential(authCredential(pin.x, pin.y), BN254)).toEqual(id);
+      });
+    }
+
+    it('resolves a bls12381 key the KMS can actually sign with', async () => {
+      const { credential } = await idWallet.createIdentity({
+        ...opts,
+        seed: SEED,
+        curve: BLS12381
+      });
+
+      const keyId = getKMSIdByAuthCredential(credential, BLS12381);
+      expect(keyId.type).toBe(KmsKeyType.JubjubBls12381);
+      expect(keyId.id.startsWith(`${KmsKeyType.JubjubBls12381}:`)).toBe(true);
+
+      // the BN254 resolution of the same credential must not be mistaken for it
+      expect(getKMSIdByAuthCredential(credential).id).not.toBe(keyId.id);
+
+      // the key path must name the key the identity actually created: the KMS finds it,
+      // and what it signs verifies under the public key the credential carries
+      const challenge = 12345678901234567890n;
+      const sigBytes = await kms.sign(keyId, BytesHelper.intToBytes(challenge));
+      const pubKey = JUBJUB_BLS12381.publicKeyFromXY(
+        BigInt(credential.credentialSubject.x as string),
+        BigInt(credential.credentialSubject.y as string)
+      );
+      expect(
+        pubKey.verifyPoseidon(challenge, JUBJUB_BLS12381.signatureFromCompressed(sigBytes))
+      ).toBe(true);
+
+      // without the curve the key path names a BabyJubJub key that was never created
+      await expect(
+        kms.sign(getKMSIdByAuthCredential(credential), BytesHelper.intToBytes(challenge))
+      ).rejects.toThrow();
+    });
+  });
 });
