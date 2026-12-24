@@ -22,7 +22,8 @@ import { Merklizer, Options, Path } from '@iden3/js-jsonld-merklization';
 import { byteEncoder } from '../utils';
 import { JsonDocumentObject, VerifiablePresentation, ZeroKnowledgeProofQuery } from '../iden3comm';
 import { Claim } from '@iden3/js-iden3-core';
-import { poseidon } from '@iden3/js-crypto';
+import { BN254, type Curve } from '../circuits/curves';
+import { poseidonForCurve } from '../kms';
 import { StateProof } from '../storage';
 
 export type PreparedCredential = {
@@ -41,11 +42,15 @@ export type PreparedAuthBJJCredential = {
  * converts verifiable RevocationStatus model to circuits structure
  *
  * @param {RevocationStatus} - credential.status of the verifiable credential
+ * @param {Curve} [curve] - curve the empty tree state is hashed over, BN254 by default
  * @returns {ClaimNonRevStatus}
  */
-export const toClaimNonRevStatus = (s?: RevocationStatus): ClaimNonRevStatus => {
+export const toClaimNonRevStatus = (
+  s?: RevocationStatus,
+  curve: Curve = BN254
+): ClaimNonRevStatus => {
   if (!s) {
-    const hash = poseidon.hash(new Array(3).fill(0n));
+    const hash = poseidonForCurve(curve).hash(new Array(3).fill(0n));
     return {
       proof: new Proof(),
       treeState: {

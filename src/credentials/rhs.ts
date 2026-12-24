@@ -2,6 +2,8 @@ import { Hash, testBit, Merkletree, NodeLeaf, Siblings } from '@iden3/js-merklet
 
 import { NODE_TYPE_LEAF } from '@iden3/js-merkletree';
 import { hashElems } from '@iden3/js-merkletree';
+// a tree's own curve type, which the SDK's Curve (@iden3/js-jwz) is assignable to
+import { BN254, type Curve } from '@iden3/js-merkletree';
 import { ProofNode } from './status/reverse-sparse-merkle-tree';
 import { Iden3SmtRhsCredentialStatusPublisher } from './status/credential-status-publisher';
 import { CredentialStatusType } from '../verifiable';
@@ -120,7 +122,8 @@ class NodesBuilder {
     const nodeValueHash = Hash.fromBigInt(nodeValue);
 
     const node = new NodeLeaf(nodeKeyHash, nodeValueHash);
-    const newNodes: ProofNode[] = await buildNodesUp(siblings, node);
+    // the tree records the curve it hashes in; absent curve metadata means BN254
+    const newNodes: ProofNode[] = await buildNodesUp(siblings, node, tree.curve);
 
     for (const n of newNodes) {
       if (!this.seen.get(n.hash.hex())) {
@@ -140,12 +143,16 @@ class NodesBuilder {
   }
 }
 
-async function buildNodesUp(siblings: Siblings, node: NodeLeaf): Promise<ProofNode[]> {
+async function buildNodesUp(
+  siblings: Siblings,
+  node: NodeLeaf,
+  curve: Curve = BN254
+): Promise<ProofNode[]> {
   if (node.type !== NODE_TYPE_LEAF) {
     throw new Error('node is not a leaf');
   }
 
-  let prevHash = await node.getKey();
+  let prevHash = await node.getKey(curve);
   const sl = siblings.length;
   const nodes = new Array<ProofNode>(sl + 1);
   for (let index = 0; index < nodes.length; index++) {
@@ -167,7 +174,10 @@ async function buildNodesUp(siblings: Siblings, node: NodeLeaf): Promise<ProofNo
       nodes[i].children[0] = prevHash;
       nodes[i].children[1] = siblings[i];
     }
-    nodes[i].hash = hashElems([nodes[i].children[0].bigInt(), nodes[i].children[1].bigInt()]);
+    nodes[i].hash = hashElems(
+      [nodes[i].children[0].bigInt(), nodes[i].children[1].bigInt()],
+      curve
+    );
 
     prevHash = nodes[i].hash;
   }

@@ -2,6 +2,7 @@ import * as bn254 from '@iden3/js-crypto';
 import * as bls12381 from '@iden3/js-crypto/bls12381';
 import { checkBigIntInField } from '@iden3/js-iden3-core';
 import { KmsKeyType } from '../store/types';
+import { BLS12381, BN254, type Curve } from '../../circuits/curves';
 
 /** A Jubjub-style private key, identical on both curves. */
 export interface JubjubPrivateKey {
@@ -58,3 +59,30 @@ export const JUBJUB_BLS12381: JubjubKeyApi = {
   // bls12381 exports no field helper; Q is the scalar field modulus (not ORDER / SUB_ORDER)
   inField: (v) => v >= 0n && v < bls12381.Q
 };
+
+/**
+ * The Poseidon class of a curve. Deliberately typed as the BN254 class: the
+ * BLS12-381 one is a strict superset (it also has `hashEx`, `hashWithState`
+ * and `hashWithStateEx`), so this type exposes only the statics both curves
+ * implement and no call site can come to depend on a BLS12-381-only method.
+ */
+export type CurvePoseidon = typeof bn254.Poseidon;
+
+/**
+ * Selects the Poseidon implementation of a curve.
+ *
+ * @param curve - the curve, BN254 by default
+ * @returns the curve's Poseidon class
+ */
+export const poseidonForCurve = (curve: Curve = BN254): CurvePoseidon =>
+  // compare by name, never by identity: bundles hold private copies of the Curve class
+  curve.name === BLS12381.name ? bls12381.Poseidon : bn254.Poseidon;
+
+/**
+ * Selects the Jubjub key adapter of a curve.
+ *
+ * @param curve - the curve, BN254 by default
+ * @returns the curve's key adapter
+ */
+export const jubjubKeyApiForCurve = (curve: Curve = BN254): JubjubKeyApi =>
+  curve.name === BLS12381.name ? JUBJUB_BLS12381 : JUBJUB_BN254;
