@@ -20,7 +20,7 @@ import {
   NetworkId,
   SchemaHash
 } from '@iden3/js-iden3-core';
-import { sha256, Hex, getRandomBytes, Poseidon } from '@iden3/js-crypto';
+import { sha256, Hex, getRandomBytes } from '@iden3/js-crypto';
 import { Hash, hashElems, ZERO_HASH } from '@iden3/js-merkletree';
 import { generateProfileDID, subjectPositionIndex } from './common';
 import * as uuid from 'uuid';
@@ -56,6 +56,7 @@ import {
   TreesModel
 } from '../credentials';
 import {
+  BLS12381,
   BN254,
   CircuitId,
   coreCurveFor,
@@ -1561,13 +1562,23 @@ export class IdentityWallet implements IIdentityWallet {
       if (!prover) {
         throw new Error(VerifiableConstants.ERRORS.ID_WALLET_PROVER_IS_REQUIRED);
       }
+      // the identity has one curve, and its trees record it: the challenge is hashed and signed
+      // there, and the circuit that checks both is compiled over it
+      const curve = curveFromName(newTreeModel.claimsTree.curve.name);
+      const circuitId =
+        curve.name === BLS12381.name ? CircuitId.StateTransitionV4 : CircuitId.StateTransition;
+
       // generate the proof
       const authInfo = await this._inputsGenerator.prepareAuthBJJCredential(did, oldTreeState);
-      const challenge = Poseidon.hash([oldTreeState.state.bigInt(), newTreeState.state.bigInt()]);
+      const challenge = poseidonForCurve(curve).hash([
+        oldTreeState.state.bigInt(),
+        newTreeState.state.bigInt()
+      ]);
 
-      const signature = await this.signChallenge(challenge, authInfo.credential);
+      const signature = await this.signChallenge(challenge, authInfo.credential, curve);
 
       const circuitInputs = new StateTransitionInputs();
+      circuitInputs.curve = curve;
       circuitInputs.id = userId;
 
       circuitInputs.signature = signature;
@@ -1591,7 +1602,7 @@ export class IdentityWallet implements IIdentityWallet {
 
       const inputs = circuitInputs.inputsMarshal();
 
-      proof = await prover.generate(inputs, CircuitId.StateTransition);
+      proof = await prover.generate(inputs, circuitId);
 
       txId = await this._storage.states.publishState(proof, ethSigner);
     } else {
