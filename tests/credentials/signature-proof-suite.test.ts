@@ -7,8 +7,10 @@
  * None of this needs circuit artifacts, so unlike tests/proofs/v4-e2e.test.ts it always
  * runs.
  */
-import { beforeAll, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it } from 'vitest';
+import nock from 'nock';
 import { Blockchain, DID, DidMethod, NetworkId } from '@iden3/js-iden3-core';
+import { Hash } from '@iden3/js-merkletree';
 import { Options } from '@iden3/js-jsonld-merklization';
 import {
   BJJSignatureProof2021,
@@ -31,6 +33,7 @@ import {
   ProofType,
   VerifiableConstants,
   W3CCredential,
+  W3CProofVerificationOptions,
   coreCurveFor,
   getKMSIdByAuthCredential,
   poseidonForCurve,
@@ -55,6 +58,35 @@ describe('claim signature proof suites', () => {
   let dataStorage: IDataStorage;
   let kms: KMS;
   let merklizeOpts: Options;
+  let credStatusResolverRegistry: CredentialStatusResolverRegistry;
+
+  const RESOLVER_HOST = 'http://resolver.example';
+  const RESOLVER_URL = `${RESOLVER_HOST}/1.0/identifiers`;
+
+  /**
+   * Stands in for the universal resolver. `validateDIDDocumentAuth` needs an
+   * `Iden3StateInfo2023` verification method for the state the proof was made against;
+   * marking it published keeps the genesis branch out of this suite, which is about curves.
+   */
+  const nockDIDResolution = (did: DID, state: Hash) => {
+    nock(RESOLVER_HOST)
+      .get(`/1.0/identifiers/${encodeURIComponent(did.string())}`)
+      .query({ state: state.hex() })
+      .reply(200, {
+        '@context': 'https://w3id.org/did-resolution/v1',
+        didDocument: {
+          id: did.string(),
+          verificationMethod: [
+            {
+              id: `${did.string()}#stateInfo`,
+              type: 'Iden3StateInfo2023',
+              controller: did.string(),
+              published: true
+            }
+          ]
+        }
+      });
+  };
 
   const identityOpts: IdentityCreationOptions = {
     method: DidMethod.Iden3,
@@ -85,15 +117,19 @@ describe('claim signature proof suites', () => {
 
   beforeAll(async () => {
     dataStorage = getInMemoryDataStorage(V4_STATE_STORAGE);
-    const resolvers = new CredentialStatusResolverRegistry();
-    resolvers.register(
+    credStatusResolverRegistry = new CredentialStatusResolverRegistry();
+    credStatusResolverRegistry.register(
       CredentialStatusType.Iden3ReverseSparseMerkleTreeProof,
       new LocalTreeRevocationResolver(() => idWallet)
     );
-    credWallet = new CredentialWallet(dataStorage, resolvers);
+    credWallet = new CredentialWallet(dataStorage, credStatusResolverRegistry);
     kms = registerKeyProvidersInMemoryKMS();
     idWallet = new IdentityWallet(kms, dataStorage, credWallet);
     merklizeOpts = { documentLoader: schemaLoaderForTests() };
+  });
+
+  afterEach(() => {
+    nock.cleanAll();
   });
 
   for (const [curve, seeds, suite, typeName, keyApi] of [
@@ -156,6 +192,98 @@ describe('claim signature proof suites', () => {
         const { hi, hv } = coreCurveFor(curve).hiHv(roundTripped.coreClaim);
         const digest = poseidonForCurve(curve).hash([hi, hv]);
         expect(pubKey.verifyPoseidon(digest, roundTripped.signature)).to.be.eq(true);
+      });
+
+      it('keeps the suite curve out of the serialized proof', async () => {
+        const cred = await idWallet.issueCredential(
+          issuerDID,
+          claimRequest(userDID, 9),
+          merklizeOpts
+        );
+        const proof = cred.getSignatureProof() as JubjubSignatureProof;
+        // the suite knows its curve ...
+        expect(proof.curve.name).to.be.eq(curve.name);
+        // ... and says nothing about it on the wire: a verifier reads the type
+        expect(Object.keys(JSON.parse(JSON.stringify(cred)).proof[0])).to.deep.eq([
+          'issuerData',
+          'type',
+          'coreClaim',
+          'signature'
+        ]);
+      });
+
+      it('verifies through verifyProof with the credential status resolved', async () => {
+        // revoke something else first, so the issuer's revocation tree is not empty: the
+        // non-revocation proof of the signing key then carries real sibling hashes, and the
+        // merkle check inside verification has to be on the issuer's curve to reproduce the
+        // root. Against an empty tree the all-zero proof verifies under either curve.
+        await idWallet.revokeCredential(
+          issuerDID,
+          await idWallet.issueCredential(issuerDID, claimRequest(userDID, 4242), merklizeOpts)
+        );
+
+        const cred = await idWallet.issueCredential(
+          issuerDID,
+          claimRequest(userDID, 10),
+          merklizeOpts
+        );
+        const parsed = W3CCredential.fromJSON(JSON.parse(JSON.stringify(cred)));
+        const proof = parsed.getSignatureProof() as JubjubSignatureProof;
+        nockDIDResolution(proof.issuerData.id, proof.issuerData.state.value);
+
+        const opts: W3CProofVerificationOptions = {
+          credStatusResolverRegistry,
+          merklizeOptions: merklizeOpts
+        };
+        // no `curve` in the options: the proof's suite is what says which one to verify on
+        await expect(parsed.verifyProof(proof.type, RESOLVER_URL, opts)).resolves.toBe(true);
+      });
+
+      it('rejects a tampered signature', async () => {
+        const cred = await idWallet.issueCredential(
+          issuerDID,
+          claimRequest(userDID, 11),
+          merklizeOpts
+        );
+        const json = JSON.parse(JSON.stringify(cred));
+        // flip one bit of S, the scalar half of the compressed signature; R8 stays a point
+        // on the curve, so the proof still parses and it is the verification that fails
+        const sig = json.proof[0].signature as string;
+        const flipped = (parseInt(sig.slice(64, 66), 16) ^ 1).toString(16).padStart(2, '0');
+        json.proof[0].signature = sig.slice(0, 64) + flipped + sig.slice(66);
+        expect(json.proof[0].signature).to.not.be.eq(sig);
+
+        const tampered = W3CCredential.fromJSON(json);
+        const proof = tampered.getSignatureProof() as JubjubSignatureProof;
+        nockDIDResolution(proof.issuerData.id, proof.issuerData.state.value);
+
+        await expect(
+          tampered.verifyProof(proof.type, RESOLVER_URL, {
+            credStatusResolverRegistry,
+            merklizeOptions: merklizeOpts
+          })
+        ).rejects.toThrow('signature is not valid');
+      });
+
+      it('refuses a curve the proof contradicts', async () => {
+        const cred = await idWallet.issueCredential(
+          issuerDID,
+          claimRequest(userDID, 12),
+          merklizeOpts
+        );
+        const parsed = W3CCredential.fromJSON(JSON.parse(JSON.stringify(cred)));
+        const proof = parsed.getSignatureProof() as JubjubSignatureProof;
+        const other = curve.name === BN254.name ? BLS12381 : BN254;
+
+        await expect(
+          parsed.verifyProof(proof.type, RESOLVER_URL, {
+            credStatusResolverRegistry,
+            merklizeOptions: merklizeOpts,
+            curve: other
+          })
+        ).rejects.toThrow(
+          `curve mismatch: ${other.name} was requested but the proof is on ${curve.name}`
+        );
       });
     });
   }

@@ -157,6 +157,18 @@ export interface JubjubSignatureProofInit {
  */
 export abstract class JubjubSignatureProof {
   type: ProofType;
+  /**
+   * The curve the signature, the issuer's key and the claim hashes live on. Each suite
+   * declares its own, so a verifier reads it off the proof instead of mapping the type
+   * back to a curve at every use.
+   *
+   * Declared as a prototype accessor rather than an instance field on purpose: the curve
+   * is a property of the suite, not of a particular proof, and keeping it off the instance
+   * keeps it out of `{...proof}`, `Object.keys` and `structuredClone` - a Curve carries its
+   * Poseidon function, which no structured clone survives. `toJSON` below lists its fields
+   * explicitly, so the serialized proof is unchanged either way.
+   */
+  abstract get curve(): Curve;
   issuerData: {
     id: DID;
     state: State;
@@ -237,6 +249,10 @@ const signatureProofFromJSON = (obj: any, curve: Curve): JubjubSignatureProofIni
  * @class BJJSignatureProof2021
  */
 export class BJJSignatureProof2021 extends JubjubSignatureProof {
+  get curve(): Curve {
+    return BN254;
+  }
+
   constructor(obj: JubjubSignatureProofInit) {
     super(ProofType.BJJSignature, obj);
   }
@@ -263,6 +279,10 @@ export class BJJSignatureProof2021 extends JubjubSignatureProof {
  * @class JJSignatureProof2026
  */
 export class JJSignatureProof2026 extends JubjubSignatureProof {
+  get curve(): Curve {
+    return BLS12381;
+  }
+
   constructor(obj: JubjubSignatureProofInit) {
     super(ProofType.JJSignature, obj);
   }

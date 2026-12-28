@@ -18,9 +18,8 @@ import {
 } from '@iden3/js-iden3-core';
 import { Proof, Hash, rootFromProof, verifyProof } from '@iden3/js-merkletree';
 import { Merklizer, Options } from '@iden3/js-jsonld-merklization';
-import { poseidon } from '@iden3/js-crypto';
 import { BN254, coreCurveFor, type Curve } from '../circuits/curves';
-import { JUBJUB_BN254, poseidonForCurve } from '../kms';
+import { jubjubKeyApiForCurve, poseidonForCurve } from '../kms';
 import { CredentialRequest, CredentialStatusResolverRegistry } from '../credentials';
 import { getUserDIDFromCredential } from '../credentials/utils';
 import { byteEncoder, validateDIDDocumentAuth } from '../utils';
@@ -40,6 +39,31 @@ import {
 
 import { JsonDocumentObject } from '../iden3comm';
 import jsonld from 'jsonld';
+
+/**
+ * Settles which curve a proof is verified on.
+ *
+ * A claim-signature proof names its curve through its suite, so a caller never has to; the
+ * other proof types carry nothing that says, and fall back to what the caller asked for,
+ * BN254 by default. A caller that asserts a curve the proof contradicts has a bug, so say so
+ * rather than quietly honouring one of the two.
+ *
+ * @param proofCurve - the curve the proof itself declares, if it declares one
+ * @param requested - the curve the caller passed in options, if any
+ * @returns the curve to verify on
+ */
+const reconcileProofCurve = (
+  proofCurve: Curve | undefined,
+  requested: Curve | undefined
+): Curve => {
+  // compare by name, never by identity: bundles hold private copies of the Curve class
+  if (proofCurve && requested && proofCurve.name !== requested.name) {
+    throw new Error(
+      `curve mismatch: ${requested.name} was requested but the proof is on ${proofCurve.name}`
+    );
+  }
+  return proofCurve ?? requested ?? BN254;
+};
 
 /**
  * W3C Verifiable credential
@@ -411,17 +435,29 @@ export class W3CCredential {
       throw new Error(`can't get core claim`);
     }
 
-    await this.verifyCoreClaimMatch(coreClaim, opts?.merklizeOptions, opts?.curve);
+    // a claim-signature proof knows its own curve; for the other proof types the caller's
+    // is all there is to go on
+    const curve = reconcileProofCurve(
+      proof instanceof JubjubSignatureProof ? proof.curve : undefined,
+      opts?.curve
+    );
+
+    await this.verifyCoreClaimMatch(coreClaim, opts?.merklizeOptions, curve);
 
     switch (proofType) {
-      case ProofType.BJJSignature: {
+      case ProofType.BJJSignature:
+      case ProofType.JJSignature: {
         if (!opts?.credStatusResolverRegistry) {
           throw new Error('please provide credential status resolver registry');
         }
-        const bjjProof = proof as BJJSignatureProof2021;
-        const userDID = getUserDIDFromCredential(bjjProof.issuerData.id, this);
-        return this.verifyBJJSignatureProof(
-          bjjProof,
+        if (!(proof instanceof JubjubSignatureProof)) {
+          throw new Error(
+            `${proofType} proof must be deserialized with W3CCredential.fromJSON before it can be verified`
+          );
+        }
+        const userDID = getUserDIDFromCredential(proof.issuerData.id, this);
+        return this.verifySignatureProof(
+          proof,
           coreClaim,
           resolverURL,
           userDID,
@@ -433,14 +469,8 @@ export class W3CCredential {
           proof as Iden3SparseMerkleTreeProof,
           coreClaim,
           resolverURL,
-          opts?.curve
+          curve
         );
-      }
-      case ProofType.JJSignature: {
-        // `verifyBJJSignatureProof` below is BN254-only; see the comment on it. Rejected
-        // explicitly rather than falling through to 'invalid proof type', which would read
-        // as if JJSignature2026 were not a proof type at all.
-        throw new Error('JJSignature2026 proof verification is not supported yet');
       }
       default: {
         throw new Error('invalid proof type');
@@ -522,29 +552,31 @@ export class W3CCredential {
     }
   }
 
-  private async verifyBJJSignatureProof(
-    proof: BJJSignatureProof2021,
+  /**
+   * Verifies a claim-signature proof on the curve its suite names: BJJSignature2021 on
+   * BN254, JJSignature2026 on BLS12-381. Every hash, key and range check below follows
+   * `proof.curve`.
+   */
+  private async verifySignatureProof(
+    proof: JubjubSignatureProof,
     coreClaim: Claim,
     resolverURL: string,
     userDID: DID,
     credStatusResolverRegistry: CredentialStatusResolverRegistry
   ): Promise<boolean> {
+    const curve = proof.curve;
+
     // issuer auth claim
     const authClaim = proof.issuerData.authCoreClaim;
     const rawSlotsInt = authClaim.rawSlotsAsInts();
-    // BN254 only, deliberately. The proof model now does carry its curve - a BLS12-381
-    // issuer produces a JJSignatureProof2026 - so making this curve-aware is a small change
-    // (the key api, the Poseidon class and the auth claim's field all follow the proof's
-    // type). It is out of scope here: `verifyProof` rejects JJSignature2026 outright rather
-    // than pretending this path checks it.
-    const pubKey = JUBJUB_BN254.publicKeyFromXY(rawSlotsInt[2], rawSlotsInt[3]);
+    const pubKey = jubjubKeyApiForCurve(curve).publicKeyFromXY(rawSlotsInt[2], rawSlotsInt[3]);
 
     // core claim hash
-    const { hi, hv } = coreClaim.hiHv();
-    const claimHash = poseidon.hash([hi, hv]);
-    const bjjValid = pubKey.verifyPoseidon(claimHash, proof.signature);
+    const { hi, hv } = coreCurveFor(curve).hiHv(coreClaim);
+    const claimHash = poseidonForCurve(curve).hash([hi, hv]);
+    const signatureValid = pubKey.verifyPoseidon(claimHash, proof.signature);
 
-    if (!bjjValid) {
+    if (!signatureValid) {
       throw new Error('signature is not valid');
     }
     await validateDIDDocumentAuth(proof.issuerData.id, resolverURL, proof.issuerData.state.value);
@@ -558,7 +590,7 @@ export class W3CCredential {
       issuerDID: proof.issuerData.id,
       userDID: userDID
     });
-    const stateValid = validateTreeState(credStatus.issuer);
+    const stateValid = validateTreeState(credStatus.issuer, curve);
     if (!stateValid) {
       throw new Error(
         'signature proof: invalid tree state of the issuer while checking credential status of singing key'
@@ -575,7 +607,8 @@ export class W3CCredential {
       Hash.fromHex(credStatus.issuer.revocationTreeRoot),
       credStatus.mtp,
       revocationNonce,
-      BigInt(0)
+      BigInt(0),
+      curve
     );
     if (!proofValid) {
       throw new Error(`proof validation failed. revNonce=${revocationNonce}`);
@@ -720,6 +753,11 @@ export interface RevocationStatus {
 export interface W3CProofVerificationOptions {
   credStatusResolverRegistry?: CredentialStatusResolverRegistry;
   merklizeOptions?: Options;
-  /** curve the issuer's claims tree hashes in, BN254 by default */
+  /**
+   * Curve the issuer's claims tree hashes in. A claim-signature proof names its own through
+   * its suite - BJJSignature2021 is BN254, JJSignature2026 is BLS12-381 - and that is used
+   * when this is left out; passing a curve that contradicts the proof's is an error. For the
+   * proof types that name no curve this is the only source, and BN254 is the default.
+   */
   curve?: Curve;
 }

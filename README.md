@@ -50,8 +50,9 @@ claim with a Jubjub key, so `issueCredential` emits a `JJSignature2026` proof ra
 what says which curve to read them on. The SDK carries the context definition for it in
 `VerifiableConstants.JSONLD_SCHEMA.IDEN3_PROOFS_DEFINITION_DOCUMENT`, mirroring the
 `BJJSignature2021` one, but its `@id` and `@vocab` will not resolve until the real iden3proofs
-context is published. `W3CCredential.verifyProof` rejects `JJSignature2026` for now:
-`verifyBJJSignatureProof` is BN254-only.
+context is published. `W3CCredential.verifyProof` does verify `JJSignature2026`: each proof suite
+declares its curve, and the signature, the claim hash, the issuer tree state and the revocation
+proof are all checked on it.
 
 **Consumers need `moduleResolution` of `node16`, `nodenext` or `bundler`.** The emitted
 `dist/types/circuits/curves.d.ts` imports from `@iden3/js-jwz/bls12381`, a subpath declared in that
