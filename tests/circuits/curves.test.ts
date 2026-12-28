@@ -14,6 +14,7 @@ describe('getCurveForCircuitId', () => {
       CircuitId.AuthV4,
       CircuitId.AuthV4_8_32,
       CircuitId.AtomicQueryV4,
+      CircuitId.AtomicQueryV4OnChain,
       CircuitId.LinkedMultiQueryV2,
       CircuitId.StateTransitionV4
     ]) {
@@ -24,6 +25,7 @@ describe('getCurveForCircuitId', () => {
   it('maps subversion target strings to bls12381', () => {
     for (const id of [
       'credentialAtomicQueryV4-16-16-64',
+      'credentialAtomicQueryV4OnChain-16-16-64-16-32',
       'linkedMultiQuery3V2',
       'linkedMultiQuery5V2'
     ]) {

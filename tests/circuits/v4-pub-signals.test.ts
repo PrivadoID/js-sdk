@@ -67,6 +67,20 @@ describe('public signals unmarshallers and the curve', () => {
     );
   });
 
+  it('the registry gives both V4 on-chain circuits an unmarshaller on bls12381', () => {
+    for (const id of [
+      CircuitId.AtomicQueryV4OnChain,
+      'credentialAtomicQueryV4OnChain-16-16-64-16-32' as CircuitId
+    ]) {
+      const { unmarshaller: Unmarshaller, opts } = getUnmarshallerForCircuitId(id) ?? {};
+      expect(Unmarshaller).toBe(AtomicQueryV3OnChainPubSignals);
+      const s = new AtomicQueryV3OnChainPubSignals(opts).pubSignalsUnmarshal(
+        enc(onChainPublicFixture)
+      );
+      expect(s.issuerState.bigInt().toString()).toBe(onChainPublicFixture[2]);
+    }
+  });
+
   it('getUnmarshallerForCircuitId carries the circuit curve to Hash.fromString', () => {
     const spy = vi.spyOn(Hash, 'fromString');
     try {

@@ -4,8 +4,10 @@ import { describe, expect, it, vi } from 'vitest';
 import { Hash } from '@iden3/js-merkletree';
 import {
   AtomicQueryV3Inputs,
+  AtomicQueryV3OnChainInputs,
   AtomicQueryV3PubSignals,
   AtomicQueryV4Inputs,
+  AtomicQueryV4OnChainInputs,
   AtomicQueryV4PubSignals,
   AuthV3Inputs,
   AuthV4Inputs,
@@ -35,12 +37,14 @@ describe('v4 curve presets', () => {
     expect(new AuthV4Inputs().curve.name).toBe('bls12381');
     expect(new AuthV4_8_32Inputs().curve.name).toBe('bls12381');
     expect(new AtomicQueryV4Inputs().curve.name).toBe('bls12381');
+    expect(new AtomicQueryV4OnChainInputs().curve.name).toBe('bls12381');
 
     // the preset is the point: the V3 classes these extend still default to bn254, so a
     // consumer who reaches for the V3 class on a V4 circuit silently marshals in the wrong
     // field. That is the mistake these subclasses exist to remove.
     expect(new AuthV3Inputs().curve.name).toBe('bn254');
     expect(new AtomicQueryV3Inputs().curve.name).toBe('bn254');
+    expect(new AtomicQueryV3OnChainInputs().curve.name).toBe('bn254');
   });
 
   // TypeScript field initializers in a subclass run only after the base constructor has
@@ -56,6 +60,14 @@ describe('v4 curve presets', () => {
     expect(query.curve.name).toBe('bls12381');
     expect(query.getMTLevel()).toBe(16);
     expect(query.getMTLevelsClaim()).toBe(16);
+
+    const onChain = new AtomicQueryV4OnChainInputs({
+      mtLevel: 16,
+      mtLevelClaim: 16,
+      mtLevelOnChain: 32
+    });
+    expect(onChain.curve.name).toBe('bls12381');
+    expect(onChain.getMTLevelOnChain()).toBe(32);
   });
 
   it('AuthV4_8_32Inputs presets the depths authV4-8-32 is compiled with', () => {

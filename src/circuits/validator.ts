@@ -145,6 +145,18 @@ export const circuitValidator: {
       }
     ]
   },
+  [CircuitId.AtomicQueryV4OnChain]: {
+    ...credentialAtomicQueryV3Validation,
+    subVersions: [
+      {
+        mtLevel: 16,
+        mtLevelClaim: 16,
+        mtLevelOnChain: 32,
+        targetCircuitId: (CircuitId.AtomicQueryV4OnChain + '-16-16-64-16-32') as CircuitId
+      }
+    ],
+    unmarshaller: AtomicQueryV3OnChainPubSignals
+  },
   [CircuitId.LinkedMultiQueryV2]: {
     validation: { maxQueriesCount: 10, supportedOperations: allOperations },
     subVersions: [

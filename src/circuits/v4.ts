@@ -1,6 +1,7 @@
 import { AuthV2PubSignals } from './auth-v2';
 import { AuthV3Inputs } from './auth-v3';
 import { AtomicQueryV3Inputs, AtomicQueryV3PubSignals } from './atomic-query-v3';
+import { AtomicQueryV3OnChainInputs } from './atomic-query-v3-on-chain';
 import { StateTransitionInputs, StateTransitionPubSignals } from './state-transition';
 import { LinkedMultiQueryInputs, LinkedMultiQueryPubSignals } from './linked-multi-query';
 import { BLS12381, type Curve } from './curves';
@@ -95,6 +96,25 @@ export class AtomicQueryV4PubSignals extends AtomicQueryV3PubSignals {
   constructor(opts?: { mtLevel?: number; mtLevelClaim?: number; curve?: Curve }) {
     super({ ...opts, curve: opts?.curve ?? BLS12381 });
   }
+}
+
+/**
+ * credentialAtomicQueryV4OnChain inputs: credentialAtomicQueryV3OnChain over BLS12-381.
+ *
+ * The `-16-16-64-16-32` subversion differs only in tree depths, which are set through the
+ * inherited constructor:
+ * `new AtomicQueryV4OnChainInputs({ mtLevel: 16, mtLevelClaim: 16, mtLevelOnChain: 32 })`.
+ *
+ * There is no public signals subclass. `circuitValidator` registers
+ * `AtomicQueryV3OnChainPubSignals`, and `getUnmarshallerForCircuitId` passes it the curve.
+ *
+ * @public
+ * @class AtomicQueryV4OnChainInputs
+ * @extends {AtomicQueryV3OnChainInputs}
+ */
+export class AtomicQueryV4OnChainInputs extends AtomicQueryV3OnChainInputs {
+  // As above: the AtomicQueryV3OnChainInputs constructor only sets tree depths.
+  curve: Curve = BLS12381;
 }
 
 /**

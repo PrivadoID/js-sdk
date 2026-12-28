@@ -134,6 +134,9 @@ export enum CircuitId {
   // AtomicQueryV4 is a type for credentialAtomicQueryV4.circom
   AtomicQueryV4 = 'credentialAtomicQueryV4',
 
+  // AtomicQueryV4OnChain is a type for credentialAtomicQueryV4OnChain.circom
+  AtomicQueryV4OnChain = 'credentialAtomicQueryV4OnChain',
+
   // LinkedMultiQueryV2 is a type for linkedMultiQueryV2.circom
   LinkedMultiQueryV2 = 'linkedMultiQueryV2'
 }

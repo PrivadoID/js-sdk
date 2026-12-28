@@ -27,6 +27,7 @@ const circuitCurves: Readonly<Record<CircuitId, Curve>> = Object.freeze({
   [CircuitId.AtomicQueryV3OnChainStable]: BN254,
   [CircuitId.LinkedMultiQueryStable]: BN254,
   [CircuitId.AtomicQueryV4]: BLS12381,
+  [CircuitId.AtomicQueryV4OnChain]: BLS12381,
   [CircuitId.LinkedMultiQueryV2]: BLS12381
 });
 
@@ -34,6 +35,7 @@ const circuitCurves: Readonly<Record<CircuitId, Curve>> = Object.freeze({
 // circuitValidator.subVersions would create an import cycle.
 const subVersionCurves: Readonly<Record<string, Curve>> = Object.freeze({
   'credentialAtomicQueryV4-16-16-64': BLS12381,
+  'credentialAtomicQueryV4OnChain-16-16-64-16-32': BLS12381,
   linkedMultiQuery3V2: BLS12381,
   linkedMultiQuery5V2: BLS12381,
   'credentialAtomicQueryV3-16-16-64': BN254,
