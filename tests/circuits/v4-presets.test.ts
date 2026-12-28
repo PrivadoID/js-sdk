@@ -16,7 +16,11 @@ import {
   LinkedMultiQueryInputs,
   LinkedMultiQueryPubSignals,
   LinkedMultiQueryV2Inputs,
-  LinkedMultiQueryV2PubSignals
+  LinkedMultiQueryV2PubSignals,
+  StateTransitionInputs,
+  StateTransitionPubSignals,
+  StateTransitionV4Inputs,
+  StateTransitionV4PubSignals
 } from '../../src';
 import { byteEncoder } from '../../src/utils';
 
@@ -95,6 +99,40 @@ describe('v4 curve presets', () => {
     } finally {
       spy.mockRestore();
     }
+  });
+
+  it('presets bls12381 on stateTransitionV4 and leaves stateTransition on bn254', () => {
+    expect(new StateTransitionV4Inputs().curve.name).toBe('bls12381');
+    expect(new StateTransitionInputs().curve.name).toBe('bn254');
+    expect(new StateTransitionV4Inputs()).toBeInstanceOf(StateTransitionInputs);
+  });
+
+  // The case the BN254 default gets wrong. A BLS12-381 state is above the BN254 modulus
+  // about 58% of the time, so this builds one that is, on purpose.
+  it('StateTransitionV4PubSignals reads states that only exist in the bls12381 field', () => {
+    const userId = readV4Fixture('authV4', 'public.json')[0];
+    const oldState = (BN254.modulus + 1n).toString();
+    const newState = (BLS12381.modulus - 1n).toString();
+    expect(BigInt(newState)).toBeGreaterThan(BN254.modulus);
+    const signals = enc([userId, oldState, newState, '0']);
+
+    const s = new StateTransitionV4PubSignals().pubSignalsUnmarshal(signals);
+    expect(s.oldUserState.bigInt().toString()).toBe(oldState);
+    expect(s.newUserState.bigInt().toString()).toBe(newState);
+    expect(s.isOldStateGenesis).toBe(false);
+    expect(s.userId.bigInt().toString()).toBe(userId);
+
+    // the V3 shape rejects the same signals, which is the false rejection this fixes
+    expect(() => new StateTransitionPubSignals().pubSignalsUnmarshal(signals)).toThrow(
+      /finite field/
+    );
+    // an explicit curve still wins over the preset
+    expect(() =>
+      new StateTransitionV4PubSignals({ curve: BN254 }).pubSignalsUnmarshal(signals)
+    ).toThrow(/finite field/);
+    // and a BN254 state still round-trips on the default class
+    const bn = enc([userId, '1', '2', '1']);
+    expect(new StateTransitionPubSignals().pubSignalsUnmarshal(bn).isOldStateGenesis).toBe(true);
   });
 
   // These two have nothing to preset: see the comment on LinkedMultiQueryV2Inputs in

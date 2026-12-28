@@ -15,6 +15,7 @@ describe('validator', () => {
       'authV3',
       'authV3-8-32',
       'stateTransition',
+      'stateTransitionV4',
       'linkedMultiQuery10-beta.1',
       'credentialAtomicQueryV3',
       'credentialAtomicQueryV3-16-16-64',

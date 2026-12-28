@@ -15,6 +15,7 @@ const circuitCurves: Readonly<Record<CircuitId, Curve>> = Object.freeze({
   [CircuitId.AuthV4]: BLS12381,
   [CircuitId.AuthV4_8_32]: BLS12381,
   [CircuitId.StateTransition]: BN254,
+  [CircuitId.StateTransitionV4]: BLS12381,
   [CircuitId.AtomicQueryMTPV2]: BN254,
   [CircuitId.AtomicQueryMTPV2OnChain]: BN254,
   [CircuitId.AtomicQuerySigV2]: BN254,

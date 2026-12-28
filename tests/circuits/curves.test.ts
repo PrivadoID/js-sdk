@@ -9,12 +9,13 @@ describe('getCurveForCircuitId', () => {
     }
   });
 
-  it('maps the four V4 ids to bls12381', () => {
+  it('maps the V4 ids to bls12381', () => {
     for (const id of [
       CircuitId.AuthV4,
       CircuitId.AuthV4_8_32,
       CircuitId.AtomicQueryV4,
-      CircuitId.LinkedMultiQueryV2
+      CircuitId.LinkedMultiQueryV2,
+      CircuitId.StateTransitionV4
     ]) {
       expect(getCurveForCircuitId(id).name).toBe('bls12381');
     }

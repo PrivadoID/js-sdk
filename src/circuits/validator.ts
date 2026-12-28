@@ -95,6 +95,7 @@ export const circuitValidator: {
     mtLevelClaim: 32
   },
   [CircuitId.StateTransition]: noQueriesValidation,
+  [CircuitId.StateTransitionV4]: noQueriesValidation,
   [CircuitId.LinkedMultiQuery10]: {
     validation: { maxQueriesCount: 10, supportedOperations: allOperations }
   },

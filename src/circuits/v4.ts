@@ -1,6 +1,7 @@
 import { AuthV2PubSignals } from './auth-v2';
 import { AuthV3Inputs } from './auth-v3';
 import { AtomicQueryV3Inputs, AtomicQueryV3PubSignals } from './atomic-query-v3';
+import { StateTransitionInputs, StateTransitionPubSignals } from './state-transition';
 import { LinkedMultiQueryInputs, LinkedMultiQueryPubSignals } from './linked-multi-query';
 import { BLS12381, type Curve } from './curves';
 
@@ -93,6 +94,32 @@ export class AtomicQueryV4Inputs extends AtomicQueryV3Inputs {
 export class AtomicQueryV4PubSignals extends AtomicQueryV3PubSignals {
   constructor(opts?: { mtLevel?: number; mtLevelClaim?: number; curve?: Curve }) {
     super({ ...opts, curve: opts?.curve ?? BLS12381 });
+  }
+}
+
+/**
+ * stateTransitionV4 inputs: stateTransition over BLS12-381.
+ *
+ * @public
+ * @class StateTransitionV4Inputs
+ * @extends {StateTransitionInputs}
+ */
+export class StateTransitionV4Inputs extends StateTransitionInputs {
+  // As above: StateTransitionInputs has no constructor and only reads `curve` in `inputsMarshal`.
+  curve: Curve = BLS12381;
+}
+
+/**
+ * stateTransitionV4 public signals. The curve goes through the constructor, as for the other
+ * V4 public signals: the base stores it in a private field during construction.
+ *
+ * @public
+ * @class StateTransitionV4PubSignals
+ * @extends {StateTransitionPubSignals}
+ */
+export class StateTransitionV4PubSignals extends StateTransitionPubSignals {
+  constructor(opts?: { curve?: Curve }) {
+    super({ curve: opts?.curve ?? BLS12381 });
   }
 }
 

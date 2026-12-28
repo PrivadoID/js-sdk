@@ -103,6 +103,8 @@ export enum CircuitId {
   AuthV4_8_32 = 'authV4-8-32',
   // StateTransition is a type that must be used for stateTransition.circom
   StateTransition = 'stateTransition',
+  // StateTransitionV4 is a type that must be used for stateTransitionV4.circom
+  StateTransitionV4 = 'stateTransitionV4',
   // AtomicQueryMTPV2 is a type for credentialAtomicQueryMTPV2.circom
   AtomicQueryMTPV2 = 'credentialAtomicQueryMTPV2',
   // AtomicQueryMTPV2OnChain is a type for credentialAtomicQueryMTPV2OnChain.circom
