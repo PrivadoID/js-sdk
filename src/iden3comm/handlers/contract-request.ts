@@ -85,6 +85,7 @@ export class ContractRequestHandler
     CircuitId.AtomicQuerySigV2OnChain,
     CircuitId.AtomicQueryV3OnChain,
     CircuitId.AtomicQueryV3OnChainStable,
+    CircuitId.AtomicQueryV4OnChain,
 
     // Now we support off-chain circuits on-chain
     // TODO: We need to create validators for them

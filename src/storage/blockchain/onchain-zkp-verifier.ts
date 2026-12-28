@@ -88,7 +88,8 @@ type OnChainZKPVerifierCircuitId =
   | CircuitId.AtomicQueryMTPV2OnChain
   | CircuitId.AtomicQuerySigV2OnChain
   | CircuitId.AtomicQueryV3OnChain
-  | CircuitId.AtomicQueryV3OnChainStable;
+  | CircuitId.AtomicQueryV3OnChainStable
+  | CircuitId.AtomicQueryV4OnChain;
 
 /**
  * OnChainZKPVerifier is a class that allows to interact with the OnChainZKPVerifier contract
@@ -108,7 +109,8 @@ export class OnChainZKPVerifier implements IOnChainZKPVerifier {
     CircuitId.AtomicQueryMTPV2OnChain,
     CircuitId.AtomicQuerySigV2OnChain,
     CircuitId.AtomicQueryV3OnChain,
-    CircuitId.AtomicQueryV3OnChainStable
+    CircuitId.AtomicQueryV3OnChainStable,
+    CircuitId.AtomicQueryV4OnChain
   ];
 
   /**

@@ -18,7 +18,7 @@ import { mergeObjects } from '../../utils';
 import { RevocationStatus, VerifiableConstants, W3CCredential } from '../../verifiable';
 import { DID, getUnixTimestamp } from '@iden3/js-iden3-core';
 import { IProofService } from '../../proof';
-import { CircuitId } from '../../circuits';
+import { BLS12381, CircuitId } from '../../circuits';
 import {
   AcceptJwsAlgorithms,
   defaultAcceptProfile,
@@ -26,7 +26,12 @@ import {
   ProtocolVersion
 } from '../constants';
 import { ethers, Signer } from 'ethers';
-import { packZkpProof, prepareZkpProof } from '../../storage/blockchain/common';
+import {
+  packZkpProof,
+  packZkpProofBls,
+  prepareZkpProof,
+  prepareZkpProofBls
+} from '../../storage/blockchain/common';
 import { ProvingMethodAlg } from '@iden3/js-jwz';
 import { defaultProvingMethodAlg } from './message-handler';
 import { JWEPackerParams } from '../packers';
@@ -324,13 +329,15 @@ export const processProofResponse = (zkProof: ZeroKnowledgeProofResponse) => {
     return { requestId, zkProofEncoded: emptyBytes, metadata: emptyBytes };
   }
 
-  const preparedZkpProof = prepareZkpProof(zkProof.proof);
-  const zkProofEncoded = packZkpProof(
-    inputs,
-    preparedZkpProof.a,
-    preparedZkpProof.b,
-    preparedZkpProof.c
-  );
+  // the curve is the one snarkjs writes into the proof, as in `publishState`
+  let zkProofEncoded: string;
+  if ((zkProof.proof as { curve?: string }).curve === BLS12381.snarkName) {
+    const { a, b, c } = prepareZkpProofBls(zkProof.proof);
+    zkProofEncoded = packZkpProofBls(inputs, a, b, c);
+  } else {
+    const { a, b, c } = prepareZkpProof(zkProof.proof);
+    zkProofEncoded = packZkpProof(inputs, a, b, c);
+  }
 
   const metadata = ethers.AbiCoder.defaultAbiCoder().encode(['string'], [zkProof.circuitId]);
 
