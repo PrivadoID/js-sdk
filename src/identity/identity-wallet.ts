@@ -896,7 +896,19 @@ export class IdentityWallet implements IIdentityWallet {
     verifier: string,
     tagsOrOptions?: string[] | CreateProfileOptions
   ): Promise<DID> {
-    const profileDID = generateProfileDID(did, nonce);
+    // The profile id has to be hashed on the identity's own curve, because that is where the
+    // circuits recompute it, and the identity's trees are what record that curve. A DID this
+    // wallet does not hold has no trees of its own: it stays BN254, as it was before curves
+    // existed, and it cannot be proven with here anyway.
+    let curve = BN254;
+    if (await this._storage.identity.getIdentity(did.string())) {
+      const claimsTree = await this._storage.mt.getMerkleTreeByIdentifierAndType(
+        did.string(),
+        MerkleTreeType.Claims
+      );
+      curve = curveFromName(claimsTree.curve.name);
+    }
+    const profileDID = generateProfileDID(did, nonce, curve);
     const isArray = Array.isArray(tagsOrOptions);
     const tags = isArray ? tagsOrOptions : tagsOrOptions?.tags;
     const metadata = !isArray ? tagsOrOptions?.metadata : undefined;

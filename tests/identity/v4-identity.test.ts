@@ -28,6 +28,8 @@ import {
   W3CCredential,
   byteDecoder,
   byteEncoder,
+  coreCurveFor,
+  generateProfileDID,
   getKMSIdByAuthCredential,
   type Curve
 } from '../../src';
@@ -59,6 +61,38 @@ const BN254_PINS = [
     did: 'did:iden3:polygon:amoy:xD6DLTJVMF4MwgNEYWQ9QiMVAyfmTJp144qJRPyco',
     x: '20772764681491773545147442068424800100954375399906230269970011233908581182811',
     y: '20806932898225485072023585154122117391067617955210455778634100587247476031501'
+  }
+];
+
+/**
+ * Profile DIDs pinned from the BN254 code path *before* `generateProfileDID` took a curve
+ * (commit 8360ed1, when it called `Id.profileId` with no hash argument). Every profile a
+ * wallet has already stored must keep resolving to exactly the same DID.
+ */
+const BN254_PROFILE_PINS = [
+  {
+    seed: BN254_PINS[0].seed,
+    name: BN254_PINS[0].name,
+    nonce: 10,
+    profileDID: 'did:iden3:polygon:amoy:xHMd1mimHu3Gc1nhe3DXrimqUCNtgYP8gcuGAHgxm'
+  },
+  {
+    seed: BN254_PINS[0].seed,
+    name: BN254_PINS[0].name,
+    nonce: 777,
+    profileDID: 'did:iden3:polygon:amoy:xE3h4JtN2kjEXHghKGKR2GtXSULeeQcLfmn4wEgcV'
+  },
+  {
+    seed: BN254_PINS[1].seed,
+    name: BN254_PINS[1].name,
+    nonce: 10,
+    profileDID: 'did:iden3:polygon:amoy:xHciWMmY53TiFJRXH9xRK2VQzGX15gj2rvqa2GNoh'
+  },
+  {
+    seed: BN254_PINS[1].seed,
+    name: BN254_PINS[1].name,
+    nonce: 777,
+    profileDID: 'did:iden3:polygon:amoy:xDLAgEFPZFhRbTyp8Xe3ob7Lm52Qk5XULGQgu7yBS'
   }
 ];
 
@@ -290,6 +324,56 @@ describe('v4 identity', () => {
       expect(credential.credentialSubject.y).toBe(pin.y);
     });
   }
+
+  describe('profiles', () => {
+    const verifier = 'http://verifier.example';
+
+    for (const pin of BN254_PROFILE_PINS) {
+      it(`still derives the pinned bn254 profile DID for ${pin.name} at nonce ${pin.nonce}`, async () => {
+        const { did } = await idWallet.createIdentity({ ...opts, seed: pin.seed });
+        expect((await idWallet.createProfile(did, pin.nonce, verifier)).string()).toBe(
+          pin.profileDID
+        );
+        // and so does the helper on its own, both with the curve left out and with BN254 given
+        expect(generateProfileDID(did, pin.nonce).string()).toBe(pin.profileDID);
+        expect(generateProfileDID(did, pin.nonce, BN254).string()).toBe(pin.profileDID);
+      });
+    }
+
+    it('derives a bn254 profile for a DID the wallet does not hold', async () => {
+      // `createProfile` takes any DID, including one this wallet never created and so has no
+      // merkle trees for (`tests/iden3comm/jwe-x25519.test.ts` does exactly this). There is no
+      // curve to read in that case, and the answer has to stay what it was before curves.
+      const pin = BN254_PROFILE_PINS[0];
+      const did = DID.parse(BN254_PINS[0].did);
+      await expect(
+        dataStorage.mt.getMerkleTreeByIdentifierAndType(did.string(), MerkleTreeType.Claims)
+      ).rejects.toThrow();
+
+      expect((await idWallet.createProfile(did, pin.nonce, verifier)).string()).toBe(
+        pin.profileDID
+      );
+    });
+
+    it('hashes a bls12381 identity profile with bls12381 poseidon', async () => {
+      const { did } = await idWallet.createIdentity({ ...opts, seed: SEED, curve: BLS12381 });
+      const profileDID = await idWallet.createProfile(did, 777, verifier);
+
+      const id = DID.idFromDID(did);
+      expect(DID.idFromDID(profileDID).bigInt()).toBe(
+        coreCurveFor(BLS12381).profileId(id, 777n).bigInt()
+      );
+      // the BN254 profile id of the same identity and nonce is a different id entirely, and is
+      // what the wallet used to return
+      expect(DID.idFromDID(profileDID).bigInt()).not.toBe(
+        coreCurveFor(BN254).profileId(id, 777n).bigInt()
+      );
+      // the profile is stored under the curve-correct DID, so it resolves back to its genesis
+      const { nonce, genesisDID } = await idWallet.getGenesisDIDMetadata(profileDID);
+      expect(nonce).toBe(777);
+      expect(genesisDID.string()).toBe(did.string());
+    });
+  });
 
   describe('getKMSIdByAuthCredential', () => {
     const authCredential = (x: string, y: string): W3CCredential => {

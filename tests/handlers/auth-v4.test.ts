@@ -7,15 +7,14 @@
  * authV4-8-32, that token being unpacked and verified again, and the response's
  * credentialAtomicQueryV4 query proof being checked by the verifier.
  *
- * Everything but the profile test runs through `AuthHandler.handleAuthorizationRequest`,
- * credential lookup included. That lookup goes through `CredentialStorage.findCredentialsByQuery`,
- * which rebuilds every stored credential with `W3CCredential.fromJSON`; it serves V4
- * credentials because a BLS12-381 issuer's claim signature now travels as a
- * `JJSignature2026` proof, whose type says which curve to read it on.
+ * Everything here runs through `AuthHandler.handleAuthorizationRequest`, credential lookup
+ * included. That lookup goes through `CredentialStorage.findCredentialsByQuery`, which rebuilds
+ * every stored credential with `W3CCredential.fromJSON`; it serves V4 credentials because a
+ * BLS12-381 issuer's claim signature now travels as a `JJSignature2026` proof, whose type says
+ * which curve to read it on.
  *
- * Profiles are BN254-only and have no V4 counterpart: `generateProfileDID` hashes the
- * profile id with BN254 Poseidon whatever the identity's curve, so the V4 circuits'
- * `verifyCredentialSubjectProfile` cannot be satisfied. That is pinned here too.
+ * Profiles work on V4: `generateProfileDID` hashes the profile id on the identity's own curve,
+ * which is what the V4 circuits' `verifyCredentialSubjectProfile` recomputes.
  *
  * Three further constraints shape everything here and are not worked around:
  *
@@ -98,6 +97,10 @@ const AUTH_CIRCUITS: [CircuitId, AcceptAuthCircuits][] = [
 /** the subversion `credentialAtomicQueryV4` routes to for the shallow trees a test builds */
 const QUERY_V4_SUBVERSION = 'credentialAtomicQueryV4-16-16-64';
 
+const PROFILE_NONCE = 777;
+/** `documentType` of the credential issued to the profile DID, and of nothing else */
+const PROFILE_DOCUMENT_TYPE = 42;
+
 describe.runIf(haveV4).sequential('auth V4 (bls12381)', () => {
   let idWallet: IdentityWallet;
   let credWallet: ICredentialWallet;
@@ -124,13 +127,15 @@ describe.runIf(haveV4).sequential('auth V4 (bls12381)', () => {
     }
   };
 
-  const claimRequest = (subjectDID: DID): CredentialRequest => ({
+  // `documentType` is what tells the credentials apart in the wallet: the profile flow asks for
+  // its own value, so the lookup can only return the credential issued to the profile DID
+  const claimRequest = (subjectDID: DID, documentType = 99): CredentialRequest => ({
     credentialSchema: V4_NON_MERKLIZED_SCHEMA,
     type: 'KYCAgeCredential',
     credentialSubject: {
       id: subjectDID.string(),
       birthday: 19960424,
-      documentType: 99
+      documentType
     },
     expiration: 2793526400,
     revocationOpts: {
@@ -139,7 +144,7 @@ describe.runIf(haveV4).sequential('auth V4 (bls12381)', () => {
     }
   });
 
-  const queryRequest = (): ZeroKnowledgeProofRequest => ({
+  const queryRequest = (documentType = 99): ZeroKnowledgeProofRequest => ({
     id: 1,
     circuitId: CircuitId.AtomicQueryV4,
     optional: false,
@@ -147,7 +152,7 @@ describe.runIf(haveV4).sequential('auth V4 (bls12381)', () => {
       allowedIssuers: ['*'],
       type: 'KYCAgeCredential',
       context: V4_NON_MERKLIZED_CONTEXT,
-      credentialSubject: { documentType: { $eq: 99 } }
+      credentialSubject: { documentType: { $eq: documentType } }
     }
   });
 
@@ -177,37 +182,6 @@ describe.runIf(haveV4).sequential('auth V4 (bls12381)', () => {
       body,
       from: issuerDID.string()
     };
-  };
-
-  /**
-   * What `handleAuthorizationRequest` does, with the credential handed in rather than
-   * looked up: build the response (query proof included) and pack it as an authV4 JWZ.
-   * Only the profile test needs this, to keep the credential it uses out of the wallet
-   * and so out of every other test's lookup.
-   */
-  const respondWithCredential = async (
-    holderDID: DID,
-    request: AuthorizationRequestMessage,
-    authCircuitId: CircuitId,
-    credential: W3CCredential
-  ): Promise<{ authResponse: AuthorizationResponseMessage; token: string }> => {
-    const authResponse = (await authHandler.handle(request, {
-      senderDid: holderDID,
-      mediaType: MediaType.ZKPMessage,
-      credentials: new Map([[queryRequest().id.toString(), { credential }]])
-    })) as unknown as AuthorizationResponseMessage;
-
-    const token = byteDecoder.decode(
-      await packageMgr.pack(
-        MediaType.ZKPMessage,
-        byteEncoder.encode(JSON.stringify(authResponse)),
-        {
-          senderDID: holderDID,
-          provingMethodAlg: new ProvingMethodAlg('groth16', authCircuitId)
-        }
-      )
-    );
-    return { authResponse, token };
   };
 
   beforeAll(async () => {
@@ -273,12 +247,17 @@ describe.runIf(haveV4).sequential('auth V4 (bls12381)', () => {
       );
     }
 
-    profileDID = await idWallet.createProfile(userDID, 777, issuerDID.string());
+    profileDID = await idWallet.createProfile(userDID, PROFILE_NONCE, issuerDID.string());
 
+    // both credentials are looked up out of the wallet by the handler; they are told apart by
+    // `documentType`, so the profile query cannot accidentally be answered with `userCred`
     userCred = await idWallet.issueCredential(issuerDID, claimRequest(userDID), merklizeOpts);
-    // the handler looks this one up out of the wallet; `profileCred` is handed in directly
-    await credWallet.save(userCred);
-    profileCred = await idWallet.issueCredential(issuerDID, claimRequest(profileDID), merklizeOpts);
+    profileCred = await idWallet.issueCredential(
+      issuerDID,
+      claimRequest(profileDID, PROFILE_DOCUMENT_TYPE),
+      merklizeOpts
+    );
+    await credWallet.saveAll([userCred, profileCred]);
   });
 
   for (const [authCircuitId, acceptCircuit] of AUTH_CIRCUITS) {
@@ -345,27 +324,52 @@ describe.runIf(haveV4).sequential('auth V4 (bls12381)', () => {
     });
   }
 
-  // Profiles are BN254-only, so the V3 profile flows have no V4 counterpart.
-  // `generateProfileDID` (src/identity/common.ts) calls `Id.profileId` without a hash
-  // argument, so the profile id is always Poseidon-BN254(genesisId, nonce), while the V4
-  // circuits recompute it with BLS12-381 Poseidon — `verifyCredentialSubjectProfile`
-  // therefore cannot be satisfied. This test asserts a FAILURE and must keep asserting it
-  // until `generateProfileDID` takes the identity's curve. If it ever starts passing, the
-  // limitation is gone and the test should be inverted, not deleted.
-  it('a profile DID cannot be used with the V4 circuits', async () => {
+  // The V4 circuits recompute the profile id with BLS12-381 Poseidon, so the wallet has to
+  // derive it the same way. It used to hash with BN254 Poseidon whatever the identity's curve,
+  // and `verifyCredentialSubjectProfile` could not be satisfied at all.
+  it('a profile DID is hashed on the identity curve', () => {
     const userId = DID.idFromDID(userDID);
-    // the wallet's profile id is the BN254 one, not the BLS12-381 one the circuit computes
     expect(DID.idFromDID(profileDID).bigInt()).to.be.eq(
-      coreCurveFor(BN254).profileId(userId, 777n).bigInt()
+      coreCurveFor(BLS12381).profileId(userId, BigInt(PROFILE_NONCE)).bigInt()
     );
     expect(DID.idFromDID(profileDID).bigInt()).not.to.be.eq(
-      coreCurveFor(BLS12381).profileId(userId, 777n).bigInt()
+      coreCurveFor(BN254).profileId(userId, BigInt(PROFILE_NONCE)).bigInt()
+    );
+  });
+
+  it(`auth round trip as a profile DID with ${CircuitId.AuthV4} and ${CircuitId.AtomicQueryV4}`, async () => {
+    // the profile DID is both the sender and the credential's subject, so `profileNonce` and
+    // `claimSubjectProfileNonce` are both 777 in the witness: authV4 derives the sender's
+    // userID from the first, credentialAtomicQueryV4 checks the subject slot against the second
+    const req = authRequest([queryRequest(PROFILE_DOCUMENT_TYPE)], AcceptAuthCircuits.AuthV4);
+    const { authResponse, token } = await authHandler.handleAuthorizationRequest(
+      profileDID,
+      byteEncoder.encode(JSON.stringify(req)),
+      {
+        mediaType: MediaType.ZKPMessage,
+        preferredAuthProvingMethod: new ProvingMethodAlg('groth16', CircuitId.AuthV4)
+      }
     );
 
-    const req = authRequest([queryRequest()], AcceptAuthCircuits.AuthV4);
-    await expect(
-      respondWithCredential(profileDID, req, CircuitId.AuthV4, profileCred)
-    ).rejects.toThrow(/verifyCredentialSubjectProfile/);
+    // the response speaks as the profile, never as the genesis identity behind it
+    expect(authResponse.from).to.be.eq(profileDID.string());
+    expect(authResponse.from).not.to.be.eq(userDID.string());
+
+    const unpacked = await packageMgr.unpack(byteEncoder.encode(token));
+    expect(unpacked.unpackedMessage.from).to.be.eq(profileDID.string());
+
+    const { response } = await authHandler.handleAuthorizationResponse(
+      authResponse,
+      req,
+      TEST_VERIFICATION_OPTS
+    );
+    expect(response.body.scope).to.have.lengthOf(1);
+    expect(response.body.scope[0].circuitId).to.be.eq(QUERY_V4_SUBVERSION);
+
+    // the proof really is over the credential issued to the profile, not the one issued to
+    // the genesis DID
+    expect(profileCred.credentialSubject.id).to.be.eq(profileDID.string());
+    expect(userCred.credentialSubject.id).to.be.eq(userDID.string());
   });
 
   it('a tampered authorization response does not verify', async () => {
