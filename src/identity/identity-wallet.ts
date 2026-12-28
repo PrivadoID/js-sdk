@@ -34,7 +34,7 @@ import {
 } from '../storage';
 import {
   VerifiableConstants,
-  BJJSignatureProof2021,
+  newSignatureProof,
   MerklizedRootPosition,
   SubjectPosition,
   W3CCredential,
@@ -1217,7 +1217,9 @@ export class IdentityWallet implements IIdentityWallet {
       );
     }
 
-    const sigProof = new BJJSignatureProof2021({
+    // the suite's type is what tells a reader which curve the signature is on, so the
+    // issuer's curve picks the suite: JJSignature2026 on BLS12-381, BJJSignature2021 on BN254
+    const sigProof = newSignatureProof(issuerCurve, {
       issuerData: {
         id: issuerDID,
         state: mtpAuthBJJProof.issuerData.state,
@@ -1304,8 +1306,8 @@ export class IdentityWallet implements IIdentityWallet {
     for (let index = 0; index < credentials.length; index++) {
       const credential = credentials[index];
 
-      // credential must have a bjj signature proof
-      const coreClaim = credential.getCoreClaimFromProof(ProofType.BJJSignature);
+      // credential must have a claim signature proof, on either curve
+      const coreClaim = credential.getSignatureProof()?.coreClaim;
 
       if (!coreClaim) {
         throw new Error(VerifiableConstants.ERRORS.ID_WALLET_CORE_CLAIM_REQUIRED_IN_SIG_PROOF);
@@ -1358,8 +1360,7 @@ export class IdentityWallet implements IIdentityWallet {
       // credential must have a bjj signature proof
 
       const coreClaim =
-        credential.getCoreClaimFromProof(ProofType.BJJSignature) ||
-        (await credential.toCoreClaim(opts));
+        credential.getSignatureProof()?.coreClaim || (await credential.toCoreClaim(opts));
 
       if (!coreClaim) {
         throw new Error(VerifiableConstants.ERRORS.ID_WALLET_CORE_CLAIM_REQUIRED_IN_SIG_PROOF);
@@ -1458,7 +1459,7 @@ export class IdentityWallet implements IIdentityWallet {
   }
 
   public async getCoreClaimFromCredential(credential: W3CCredential): Promise<Claim> {
-    const coreClaimFromSigProof = credential.getCoreClaimFromProof(ProofType.BJJSignature);
+    const coreClaimFromSigProof = credential.getSignatureProof()?.coreClaim;
 
     const coreClaimFromMtpProof = credential.getCoreClaimFromProof(
       ProofType.Iden3SparseMerkleTreeProof

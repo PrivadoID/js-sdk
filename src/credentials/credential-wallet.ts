@@ -236,7 +236,7 @@ export class CredentialWallet implements ICredentialWallet {
    */
   async getRevocationStatusFromCredential(cred: W3CCredential): Promise<RevocationStatus> {
     const mtpProof = cred.getIden3SparseMerkleTreeProof();
-    const sigProof = cred.getBJJSignature2021Proof();
+    const sigProof = cred.getSignatureProof();
 
     const stateInfo: State | undefined = mtpProof
       ? mtpProof.issuerData.state

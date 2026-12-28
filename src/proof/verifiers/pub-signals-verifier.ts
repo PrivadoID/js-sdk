@@ -314,8 +314,9 @@ export class PubSignalsVerifier {
 
     switch (query.proofType) {
       case ProofType.BJJSignature:
+      case ProofType.JJSignature:
         if (proofType !== 1) {
-          throw new Error('wrong proof type for BJJSignature');
+          throw new Error(`wrong proof type for ${query.proofType}`);
         }
         break;
       case ProofType.Iden3SparseMerkleTreeProof:

@@ -12,7 +12,7 @@ import { BJJSignatureProof, CircuitError, GISTProof, Query, TreeState, ValueProo
 import { Hash, Proof, ZERO_HASH } from '@iden3/js-merkletree';
 import { byteDecoder, byteEncoder } from '../utils';
 import { ClaimWithSigAndMTPProof } from './atomic-query-v3';
-import { ProofType } from '../verifiable';
+import { isSignatureProofType, ProofType } from '../verifiable';
 import { JUBJUB_BN254, type JubjubSignature } from '../kms/key-providers/jubjub-curves';
 
 const zero = '0';
@@ -100,7 +100,7 @@ export class AtomicQueryV3OnChainInputs extends BaseConfig {
       }
     }
 
-    if (this.proofType === ProofType.BJJSignature) {
+    if (isSignatureProofType(this.proofType)) {
       if (!this.claim.signatureProof?.issuerAuthIncProof.proof) {
         throw new Error(CircuitError.EmptyIssuerAuthClaimProof);
       }
@@ -189,7 +189,7 @@ export class AtomicQueryV3OnChainInputs extends BaseConfig {
     }
 
     let treeState = this.claim.nonRevProof.treeState;
-    if (this.proofType === ProofType.BJJSignature && this.skipClaimRevocationCheck) {
+    if (isSignatureProofType(this.proofType) && this.skipClaimRevocationCheck) {
       treeState = this.claim.signatureProof?.issuerAuthNonRevProof.treeState;
     }
 
@@ -261,7 +261,7 @@ export class AtomicQueryV3OnChainInputs extends BaseConfig {
       s.isRevocationChecked = 0;
     }
 
-    if (this.proofType === ProofType.BJJSignature) {
+    if (isSignatureProofType(this.proofType)) {
       const sigProof = this.claim.signatureProof as BJJSignatureProof;
       s.proofType = '1';
 

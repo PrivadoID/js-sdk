@@ -137,7 +137,7 @@ export class InputGenerator {
       };
     }
 
-    const sigProof = preparedCredential.credential.getBJJSignature2021Proof();
+    const sigProof = preparedCredential.credential.getSignatureProof();
 
     if (sigProof) {
       const issuerDID = sigProof.issuerData.id;
@@ -529,7 +529,8 @@ export class InputGenerator {
     let proofType: ProofType;
     switch (proofReqQuery.proofType) {
       case ProofType.BJJSignature:
-        proofType = ProofType.BJJSignature;
+      case ProofType.JJSignature:
+        proofType = proofReqQuery.proofType;
         break;
       case ProofType.Iden3SparseMerkleTreeProof:
         proofType = ProofType.Iden3SparseMerkleTreeProof;
@@ -622,7 +623,8 @@ export class InputGenerator {
     }
     switch (proofReqQuery.proofType) {
       case ProofType.BJJSignature:
-        proofType = ProofType.BJJSignature;
+      case ProofType.JJSignature:
+        proofType = proofReqQuery.proofType;
         break;
       case ProofType.Iden3SparseMerkleTreeProof:
         proofType = ProofType.Iden3SparseMerkleTreeProof;
