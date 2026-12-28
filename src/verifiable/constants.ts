@@ -17,8 +17,6 @@ export const VerifiableConstants = Object.freeze({
     ID_WALLET_NO_CREDENTIAL_SATISFIED_QUERY: 'no credential satisfied query',
     ID_WALLET_SIGNER_IS_REQUIRED:
       'Ethereum signer is required to create Ethereum identities in order to transit state',
-    STATE_PUBLISH_BLS12381_UNSUPPORTED:
-      'publishing a BLS12-381 state transition on-chain is not supported: State.transitState verifies a BN254 proof only',
     ID_WALLET_PROVER_IS_REQUIRED:
       'prover is required to generate proofs for non ethereum identities',
     ID_WALLET_CORE_CLAIM_REQUIRED_IN_SIG_PROOF:

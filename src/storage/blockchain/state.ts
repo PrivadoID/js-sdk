@@ -3,12 +3,13 @@ import { ZKProof } from '@iden3/js-jwz';
 import { IStateStorage, UserStateTransitionInfo } from '../interfaces/state';
 import { Contract, JsonRpcProvider, Signer, TransactionRequest } from 'ethers';
 import { StateInfo } from '../entities/state';
-import { BLS12381, StateTransitionPubSignals } from '../../circuits';
+import { BLS12381, BN254, StateTransitionPubSignals } from '../../circuits';
 import { byteEncoder, getIsGenesisStateById } from '../../utils';
 import abi from './abi/State.json';
+import blsAbi from './abi/StateBlsTransitState.json';
 import { DID, getChainId, Id } from '@iden3/js-iden3-core';
 import { ITransactionService, TransactionService } from '../../blockchain';
-import { prepareZkpProof } from './common';
+import { prepareZkpProof, prepareZkpProofBls } from './common';
 import { ICache, createInMemoryCache } from '../memory';
 import { PROTOCOL_CONSTANTS } from '../../iden3comm';
 import { DEFAULT_CACHE_MAX_SIZE, VerifiableConstants } from '../../verifiable';
@@ -100,6 +101,10 @@ const defaultEthConnectionConfig: EthConnectionConfig = {
   waitReceiptCycleTime: 30000,
   waitBlockCycleTime: 3000
 };
+
+/** StateBls.transitState, which takes a BLS12-381 proof; the BN254 overload sits beside it */
+const BLS_TRANSIT_STATE =
+  'transitState(uint256,uint256,uint256,bool,uint256[4],uint256[8],uint256[4])';
 
 const defaultStateInfo: Partial<StateInfo> = {
   state: 0n,
@@ -312,24 +317,30 @@ export class EthStateStorage implements IStateStorage {
 
   /** {@inheritdoc IStateStorage.publishState} */
   async publishState(proof: ZKProof, signer: Signer): Promise<string> {
-    // State.transitState takes BN254 coordinates and verifies against a BN254 verifier, so a
-    // BLS12-381 proof has nowhere to go; packing its 48-byte coordinates into that call would
-    // fail on-chain or, worse, be misread. The curve is the one snarkjs writes into the proof
-    // itself ('bn128' or 'bls12381'), which is what the circuit that produced it was compiled over.
-    if ((proof.proof as { curve?: string }).curve === BLS12381.snarkName) {
-      throw new Error(VerifiableConstants.ERRORS.STATE_PUBLISH_BLS12381_UNSUPPORTED);
-    }
+    // The curve is the one snarkjs writes into the proof ('bn128' or 'bls12381'), which is what
+    // the circuit that produced it was compiled over. A BLS12-381 proof goes to StateBls.
+    const isBls = (proof.proof as { curve?: string }).curve === BLS12381.snarkName;
 
-    const stateTransitionPubSig = new StateTransitionPubSignals();
+    // states are field elements: they are range checked against the proof's own field
+    const stateTransitionPubSig = new StateTransitionPubSignals({
+      curve: isBls ? BLS12381 : BN254
+    });
     stateTransitionPubSig.pubSignalsUnmarshal(
       byteEncoder.encode(JSON.stringify(proof.pub_signals))
     );
     const { userId, oldUserState, newUserState, isOldStateGenesis } = stateTransitionPubSig;
 
-    const { stateContract, provider } = this.getStateContractAndProviderForId(userId.bigInt());
-    const contract = stateContract.connect(signer) as Contract;
+    const { stateContract, provider, contractAddress } = this.getStateContractAndProviderForId(
+      userId.bigInt()
+    );
 
-    const preparedZkpProof = prepareZkpProof(proof.proof);
+    // A StateBls deployment keeps the BN254 `transitState` overload (disabled) next to the BLS
+    // one, so the BLS call is addressed by its full signature, from an ABI of its own.
+    const transitState = isBls
+      ? new Contract(contractAddress, blsAbi, signer)[BLS_TRANSIT_STATE]
+      : (stateContract.connect(signer) as Contract).transitState;
+
+    const preparedZkpProof = isBls ? prepareZkpProofBls(proof.proof) : prepareZkpProof(proof.proof);
     const payload = [
       userId.bigInt().toString(),
       oldUserState.bigInt().toString(),
@@ -349,8 +360,8 @@ export class EthStateStorage implements IStateStorage {
       ? BigInt(defaultEthConnectionConfig.maxPriorityFeePerGas)
       : feeData.maxPriorityFeePerGas;
 
-    const gasLimit = await contract.transitState.estimateGas(...payload);
-    const txData = await contract.transitState.populateTransaction(...payload);
+    const gasLimit = await transitState.estimateGas(...payload);
+    const txData = await transitState.populateTransaction(...payload);
 
     const request: TransactionRequest = {
       to: txData.to,
@@ -496,6 +507,7 @@ export class EthStateStorage implements IStateStorage {
   private getStateContractAndProviderForId(id: bigint): {
     stateContract: Contract;
     provider: JsonRpcProvider;
+    contractAddress: string;
   } {
     const idTyped = Id.fromBigInt(id as bigint);
     const chainId = getChainId(DID.blockchainFromId(idTyped), DID.networkIdFromId(idTyped));
@@ -504,7 +516,7 @@ export class EthStateStorage implements IStateStorage {
     const provider = new JsonRpcProvider(config.url);
     const stateContract = new Contract(config.contractAddress, abi, provider);
 
-    return { stateContract, provider };
+    return { stateContract, provider, contractAddress: config.contractAddress };
   }
 
   private networkByChainId(chainId: number): EthConnectionConfig {

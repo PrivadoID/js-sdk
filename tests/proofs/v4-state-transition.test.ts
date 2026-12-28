@@ -2,16 +2,16 @@
  * stateTransitionV4 against the real proving keys: an identity created on BLS12-381 generates
  * a state transition proof, and the proof verifies against the real verification key.
  *
- * Publishing is not covered by a circuit and a contract: State.transitState verifies BN254
- * proofs only, so a BLS12-381 proof is refused by `publishState`. The refusal is pinned here
- * on a real proof, next to the BN254 path that still goes through.
+ * Publishing goes to StateBls.transitState. No deployment is reachable from here, so what is
+ * pinned is the calldata `publishState` produces for a real proof, decoded against the BLS
+ * overload and compared with the EIP-2537 words the contracts repo's reference encoder yields.
  *
  * The artifacts are gitignored, so the suite skips when they are absent.
  */
 import { existsSync } from 'fs';
 import path from 'path';
-import { ethers } from 'ethers';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { ethers, JsonRpcProvider } from 'ethers';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { Blockchain, DID, DidMethod, NetworkId } from '@iden3/js-iden3-core';
 import { Hash } from '@iden3/js-merkletree';
 import type { ZKProof } from '@iden3/js-jwz';
@@ -33,8 +33,8 @@ import {
   NativeProver,
   StateTransitionPubSignals,
   StateTransitionV4PubSignals,
+  TransactionService,
   TreeState,
-  VerifiableConstants,
   byteEncoder,
   defaultEthConnectionConfig,
   type Curve
@@ -51,7 +51,7 @@ import {
 import { schemaLoaderForTests } from '../mocks/schema';
 
 const TESTDATA = path.join(__dirname, './testdata');
-// the guard under test runs before the contract or the provider is touched, so neither is reached
+// the chain is never reached: the provider's fee data, the gas estimate and the send are stubbed
 const ETH_STATE_CONFIG = {
   ...defaultEthConnectionConfig,
   chainId: 80002,
@@ -186,28 +186,84 @@ describe.runIf(haveArtifacts).sequential('stateTransitionV4 end to end', () => {
       expect(Hash.fromBigInt(signals.newUserState.bigInt(), BLS12381)).toBeDefined();
     });
 
-    it('is refused by publishState, before anything is sent', async () => {
-      const ethState = new EthStateStorage(ETH_STATE_CONFIG);
-      await expect(ethState.publishState(proof, ethSigner)).rejects.toThrow(
-        VerifiableConstants.ERRORS.STATE_PUBLISH_BLS12381_UNSUPPORTED
-      );
-    });
+    describe('publishState', () => {
+      // the two overloads a StateBls deployment exposes
+      const BLS_FRAGMENT =
+        'function transitState(uint256 id, uint256 oldState, uint256 newState, bool isOldStateGenesis, uint256[4] a, uint256[8] b, uint256[4] c)';
+      const BN254_FRAGMENT =
+        'function transitState(uint256 id, uint256 oldState, uint256 newState, bool isOldStateGenesis, uint256[2] a, uint256[2][2] b, uint256[2] c)';
+      const blsInterface = new ethers.Interface([BLS_FRAGMENT]);
 
-    it('transitState fails loudly when it reaches the chain, and leaves the state unpublished', async () => {
-      const ethState = new EthStateStorage(ETH_STATE_CONFIG);
-      const ctx = await setup(BLS12381, ethState);
-      await expect(
-        ctx.idWallet.transitState(
-          ctx.did,
-          ctx.oldTreeState,
-          true,
-          ethSigner,
-          capturingProver().prover
-        )
-      ).rejects.toThrow(VerifiableConstants.ERRORS.STATE_PUBLISH_BLS12381_UNSUPPORTED);
-      expect((await ctx.dataStorage.identity.getIdentity(ctx.did.string())).isStatePublished).toBe(
-        false
-      );
+      // prepareInputsBls from iden3/contracts test/utils/state-utils.ts, written out
+      const referenceWords = ({ proof: { pi_a, pi_b, pi_c } }: { proof: ZKProof['proof'] }) => {
+        const toWords = (element: string) => {
+          const word = ethers.toBeHex(BigInt(element), 64);
+          return [ethers.dataSlice(word, 0, 32), ethers.dataSlice(word, 32)];
+        };
+        return {
+          a: pi_a.slice(0, 2).flatMap(toWords),
+          b: pi_b.slice(0, 2).flat().flatMap(toWords),
+          c: pi_c.slice(0, 2).flatMap(toWords)
+        };
+      };
+
+      const publish = async (zkp: ZKProof) => {
+        vi.spyOn(JsonRpcProvider.prototype, 'getFeeData').mockResolvedValue(
+          new ethers.FeeData(1n, 2n, 1n)
+        );
+        const sent = vi
+          .spyOn(TransactionService.prototype, 'sendTransactionRequest')
+          .mockResolvedValue({ txnHash: '0xabc' } as never);
+        const signer = { estimateGas: async () => 21000n } as unknown as ethers.Signer;
+        try {
+          await new EthStateStorage(ETH_STATE_CONFIG).publishState(zkp, signer);
+          return sent.mock.calls[0][1];
+        } finally {
+          vi.restoreAllMocks();
+        }
+      };
+
+      it('sends the StateBls overload, not the BN254 one', async () => {
+        const { data } = await publish(proof);
+        const blsSelector = blsInterface.getFunction('transitState')!.selector;
+        const bn254Selector = new ethers.Interface([BN254_FRAGMENT]).getFunction(
+          'transitState'
+        )!.selector;
+        expect(blsSelector).not.toBe(bn254Selector);
+        expect(data!.startsWith(blsSelector)).toBe(true);
+      });
+
+      it('calldata decodes to the reference EIP-2537 words of the real proof', async () => {
+        const request = await publish(proof);
+        const args = blsInterface.parseTransaction({ data: request.data! })!.args;
+        const expected = referenceWords(proof);
+        const signals = new StateTransitionV4PubSignals().pubSignalsUnmarshal(
+          byteEncoder.encode(JSON.stringify(proof.pub_signals))
+        );
+
+        expect(args.id).toBe(signals.userId.bigInt());
+        expect(args.oldState).toBe(signals.oldUserState.bigInt());
+        expect(args.newState).toBe(signals.newUserState.bigInt());
+        expect(args.isOldStateGenesis).toBe(true);
+        expect(args.a).toHaveLength(4);
+        expect(args.b).toHaveLength(8);
+        expect(args.c).toHaveLength(4);
+        expect(args.a.map((w: bigint) => ethers.toBeHex(w, 32))).toEqual(expected.a);
+        expect(args.b.map((w: bigint) => ethers.toBeHex(w, 32))).toEqual(expected.b);
+        expect(args.c.map((w: bigint) => ethers.toBeHex(w, 32))).toEqual(expected.c);
+      });
+
+      it('keeps the G2 coefficients unswapped, which BN254 would swap', async () => {
+        const { data } = await publish(proof);
+        const { b } = blsInterface.parseTransaction({ data: data! })!.args;
+        const [[c0, c1]] = proof.proof.pi_b;
+        const asWords = (element: string) => {
+          const w = BigInt(element);
+          return [w >> 256n, w & ((1n << 256n) - 1n)];
+        };
+        expect(b.slice(0, 4)).toEqual([...asWords(c0), ...asWords(c1)]);
+        expect(c0).not.toBe(c1);
+      });
     });
   });
 
