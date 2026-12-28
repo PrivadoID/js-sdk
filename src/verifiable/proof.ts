@@ -6,9 +6,10 @@ import {
   DisplayMethodType
 } from './constants';
 import { TreeState } from '../circuits';
-import { Hex, Signature } from '@iden3/js-crypto';
+import { Hex } from '@iden3/js-crypto';
 import { Claim, DID } from '@iden3/js-iden3-core';
-import type { JubjubSignature } from '../kms/key-providers/jubjub-curves';
+import { BLS12381, BN254, type Curve } from '../circuits/curves';
+import { jubjubKeyApiForCurve, type JubjubSignature } from '../kms/key-providers/jubjub-curves';
 import { JsonDocumentObject, JSONObject } from '../iden3comm';
 
 /**
@@ -126,12 +127,35 @@ export class Iden3SparseMerkleTreeProof {
 }
 
 /**
+ * The constructor payload shared by the two claim-signature proof suites.
  *
- * BJJSignatureProof2021 is a signature of core claim by BJJ key
  * @public
- * @class BJJSignatureProof2021
+ * @interface   JubjubSignatureProofInit
  */
-export class BJJSignatureProof2021 {
+export interface JubjubSignatureProofInit {
+  issuerData: {
+    id: DID;
+    state: State;
+    authCoreClaim: Claim;
+    mtp: Proof;
+    credentialStatus: CredentialStatus;
+  };
+  coreClaim: Claim;
+  signature: JubjubSignature;
+}
+
+/**
+ * A signature of the core claim by the issuer's Jubjub key.
+ *
+ * The two concrete suites, {@link BJJSignatureProof2021} and {@link JJSignatureProof2026},
+ * have the same wire shape and differ only in their `type` and in the curve the signature
+ * lives on. Nothing in the serialized proof distinguishes the curves - both compress to 64
+ * bytes - so the `type` is the discriminator, and it is what `fromJSON` dispatches on.
+ *
+ * @public
+ * @class JubjubSignatureProof
+ */
+export abstract class JubjubSignatureProof {
   type: ProofType;
   issuerData: {
     id: DID;
@@ -140,33 +164,18 @@ export class BJJSignatureProof2021 {
     mtp: Proof;
     credentialStatus: CredentialStatus;
   };
-  /**
-   * Curve neutral: `sign` / `signChallenge` return whichever curve's signature the
-   * issuer's key lives on. Note that `fromJSON` below still parses with the
-   * BabyJubJub class, so a proof read back off a stored credential is BN254 only.
-   */
   signature: JubjubSignature;
   coreClaim: Claim;
 
-  constructor(obj: {
-    issuerData: {
-      id: DID;
-      state: State;
-      authCoreClaim: Claim;
-      mtp: Proof;
-      credentialStatus: CredentialStatus;
-    };
-    coreClaim: Claim;
-    signature: JubjubSignature;
-  }) {
-    this.type = ProofType.BJJSignature;
+  protected constructor(type: ProofType, obj: JubjubSignatureProofInit) {
+    this.type = type;
     this.issuerData = obj.issuerData;
     this.coreClaim = obj.coreClaim;
     this.signature = obj.signature;
   }
 
   /**
-   * toJSON is a method to serialize BJJSignatureProof2021 to json
+   * toJSON is a method to serialize the proof to json
    *
    * @returns `json object in serialized presentation`
    */
@@ -190,34 +199,98 @@ export class BJJSignatureProof2021 {
       signature: Hex.encodeString(this.signature.compress())
     };
   }
+}
+
+/**
+ * Rebuilds the constructor payload of a signature proof from its json form, reading the
+ * signature on the given curve.
+ *
+ * @param obj - the serialized proof
+ * @param curve - the curve the issuer signed on
+ * @returns the payload a signature proof constructor takes
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const signatureProofFromJSON = (obj: any, curve: Curve): JubjubSignatureProofInit => ({
+  issuerData: {
+    id: DID.parse(obj.issuerData.id),
+    mtp: Proof.fromJSON(obj.issuerData.mtp),
+    state: {
+      ...obj.issuerData.state,
+      rootOfRoots: Hash.fromHex(obj.issuerData.state.rootOfRoots),
+      claimsTreeRoot: Hash.fromHex(obj.issuerData.state.claimsTreeRoot),
+      revocationTreeRoot: Hash.fromHex(obj.issuerData.state.revocationTreeRoot),
+      value: Hash.fromHex(obj.issuerData.state.value)
+    },
+    credentialStatus: obj.issuerData.credentialStatus,
+    authCoreClaim: new Claim().fromHex(obj.issuerData.authCoreClaim)
+  },
+  coreClaim: new Claim().fromHex(obj.coreClaim),
+  signature: jubjubKeyApiForCurve(curve).signatureFromCompressed(
+    Uint8Array.from(Hex.decodeString(obj.signature)).slice(0, 64)
+  )
+});
+
+/**
+ *
+ * BJJSignatureProof2021 is a signature of core claim by a BabyJubJub (BN254) key
+ * @public
+ * @class BJJSignatureProof2021
+ */
+export class BJJSignatureProof2021 extends JubjubSignatureProof {
+  constructor(obj: JubjubSignatureProofInit) {
+    super(ProofType.BJJSignature, obj);
+  }
 
   /**
    * fromJSON is a method to deserialize BJJSignatureProof2021 from json
    * @param obj
    */
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  static fromJSON(obj: any) {
-    return new BJJSignatureProof2021({
-      issuerData: {
-        id: DID.parse(obj.issuerData.id),
-        mtp: Proof.fromJSON(obj.issuerData.mtp),
-        state: {
-          ...obj.issuerData.state,
-          rootOfRoots: Hash.fromHex(obj.issuerData.state.rootOfRoots),
-          claimsTreeRoot: Hash.fromHex(obj.issuerData.state.claimsTreeRoot),
-          revocationTreeRoot: Hash.fromHex(obj.issuerData.state.revocationTreeRoot),
-          value: Hash.fromHex(obj.issuerData.state.value)
-        },
-        credentialStatus: obj.issuerData.credentialStatus,
-        authCoreClaim: new Claim().fromHex(obj.issuerData.authCoreClaim)
-      },
-      coreClaim: new Claim().fromHex(obj.coreClaim),
-      signature: Signature.newFromCompressed(
-        Uint8Array.from(Hex.decodeString(obj.signature)).slice(0, 64)
-      )
-    });
+  static fromJSON(obj: any): BJJSignatureProof2021 {
+    return new BJJSignatureProof2021(signatureProofFromJSON(obj, BN254));
   }
 }
+
+/**
+ *
+ * JJSignatureProof2026 is a signature of core claim by a Jubjub (BLS12-381) key.
+ *
+ * The BLS12-381 counterpart of {@link BJJSignatureProof2021}: same wire shape, different
+ * curve. A credential issued by a BLS12-381 identity carries this proof, and its `type` is
+ * the only thing that tells a reader which curve to parse the signature on.
+ *
+ * @public
+ * @class JJSignatureProof2026
+ */
+export class JJSignatureProof2026 extends JubjubSignatureProof {
+  constructor(obj: JubjubSignatureProofInit) {
+    super(ProofType.JJSignature, obj);
+  }
+
+  /**
+   * fromJSON is a method to deserialize JJSignatureProof2026 from json
+   * @param obj
+   */
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  static fromJSON(obj: any): JJSignatureProof2026 {
+    return new JJSignatureProof2026(signatureProofFromJSON(obj, BLS12381));
+  }
+}
+
+/**
+ * Builds the claim-signature proof suite of a curve.
+ *
+ * @param curve - the curve the issuer signed on
+ * @param obj - the proof payload
+ * @returns a JJSignatureProof2026 on BLS12-381, a BJJSignatureProof2021 otherwise
+ */
+export const newSignatureProof = (
+  curve: Curve,
+  obj: JubjubSignatureProofInit
+): JubjubSignatureProof =>
+  // compare by name, never by identity: bundles hold private copies of the Curve class
+  curve.name === BLS12381.name ? new JJSignatureProof2026(obj) : new BJJSignatureProof2021(obj);
+
 /**
  *  Query represents structure for query to atomic circuit
  *

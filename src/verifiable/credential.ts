@@ -1,6 +1,8 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import {
   BJJSignatureProof2021,
+  JJSignatureProof2026,
+  JubjubSignatureProof,
   Iden3SparseMerkleTreeProof,
   CredentialStatus,
   RefreshService,
@@ -177,6 +179,7 @@ export class W3CCredential {
     switch (p.type) {
       case ProofType.Iden3SparseMerkleTreeProof:
       case ProofType.BJJSignature:
+      case ProofType.JJSignature:
         return p.toJSON();
       default:
         return p;
@@ -195,6 +198,8 @@ export class W3CCredential {
         return Iden3SparseMerkleTreeProof.fromJSON(p);
       case ProofType.BJJSignature:
         return BJJSignatureProof2021.fromJSON(p);
+      case ProofType.JJSignature:
+        return JJSignatureProof2026.fromJSON(p);
       default:
         return p;
     }
@@ -345,12 +350,30 @@ export class W3CCredential {
   /**
    * checks BJJSignatureProof2021 in W3C VC
    *
+   * Only the BN254 suite. Use {@link W3CCredential.getSignatureProof} to find the issuer's
+   * claim signature whatever curve it was made on.
+   *
    * @returns BJJSignatureProof2021 | undefined
    */
   getBJJSignature2021Proof(): BJJSignatureProof2021 | undefined {
     const proof = this.getProofByType(ProofType.BJJSignature);
     if (proof) {
       return proof as BJJSignatureProof2021;
+    }
+    return undefined;
+  }
+
+  /**
+   * returns the issuer's claim-signature proof, on whichever curve it was made:
+   * BJJSignature2021 on BN254, JJSignature2026 on BLS12-381
+   *
+   * @returns JubjubSignatureProof | undefined
+   */
+  getSignatureProof(): JubjubSignatureProof | undefined {
+    const proof =
+      this.getProofByType(ProofType.BJJSignature) ?? this.getProofByType(ProofType.JJSignature);
+    if (proof) {
+      return proof as JubjubSignatureProof;
     }
     return undefined;
   }
@@ -412,6 +435,12 @@ export class W3CCredential {
           resolverURL,
           opts?.curve
         );
+      }
+      case ProofType.JJSignature: {
+        // `verifyBJJSignatureProof` below is BN254-only; see the comment on it. Rejected
+        // explicitly rather than falling through to 'invalid proof type', which would read
+        // as if JJSignature2026 were not a proof type at all.
+        throw new Error('JJSignature2026 proof verification is not supported yet');
       }
       default: {
         throw new Error('invalid proof type');
@@ -503,10 +532,11 @@ export class W3CCredential {
     // issuer auth claim
     const authClaim = proof.issuerData.authCoreClaim;
     const rawSlotsInt = authClaim.rawSlotsAsInts();
-    // BN254 only, deliberately: `BJJSignatureProof2021.fromJSON` parses the signature with
-    // the BabyJubJub class, so `proof.signature` is a BabyJubJub value whatever the issuer's
-    // curve. Selecting another curve here would not make the check below curve-correct; a
-    // BLS12-381 BJJSignature proof needs the proof model to carry its curve first.
+    // BN254 only, deliberately. The proof model now does carry its curve - a BLS12-381
+    // issuer produces a JJSignatureProof2026 - so making this curve-aware is a small change
+    // (the key api, the Poseidon class and the auth claim's field all follow the proof's
+    // type). It is out of scope here: `verifyProof` rejects JJSignature2026 outright rather
+    // than pretending this path checks it.
     const pubKey = JUBJUB_BN254.publicKeyFromXY(rawSlotsInt[2], rawSlotsInt[3]);
 
     // core claim hash
@@ -601,8 +631,8 @@ export function extractProof(proof: object): { claim: Claim; proofType: ProofTyp
       proofType: ProofType.Iden3SparseMerkleTreeProof
     };
   }
-  if (proof instanceof BJJSignatureProof2021) {
-    return { claim: proof.coreClaim, proofType: ProofType.BJJSignature };
+  if (proof instanceof JubjubSignatureProof) {
+    return { claim: proof.coreClaim, proofType: proof.type };
   }
   if (typeof proof === 'object') {
     const p = proof as { type: ProofType; coreClaim: string | Claim };
