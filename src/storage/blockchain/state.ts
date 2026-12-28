@@ -3,7 +3,7 @@ import { ZKProof } from '@iden3/js-jwz';
 import { IStateStorage, UserStateTransitionInfo } from '../interfaces/state';
 import { Contract, JsonRpcProvider, Signer, TransactionRequest } from 'ethers';
 import { StateInfo } from '../entities/state';
-import { StateTransitionPubSignals } from '../../circuits';
+import { BLS12381, StateTransitionPubSignals } from '../../circuits';
 import { byteEncoder, getIsGenesisStateById } from '../../utils';
 import abi from './abi/State.json';
 import { DID, getChainId, Id } from '@iden3/js-iden3-core';
@@ -312,6 +312,14 @@ export class EthStateStorage implements IStateStorage {
 
   /** {@inheritdoc IStateStorage.publishState} */
   async publishState(proof: ZKProof, signer: Signer): Promise<string> {
+    // State.transitState takes BN254 coordinates and verifies against a BN254 verifier, so a
+    // BLS12-381 proof has nowhere to go; packing its 48-byte coordinates into that call would
+    // fail on-chain or, worse, be misread. The curve is the one snarkjs writes into the proof
+    // itself ('bn128' or 'bls12381'), which is what the circuit that produced it was compiled over.
+    if ((proof.proof as { curve?: string }).curve === BLS12381.snarkName) {
+      throw new Error(VerifiableConstants.ERRORS.STATE_PUBLISH_BLS12381_UNSUPPORTED);
+    }
+
     const stateTransitionPubSig = new StateTransitionPubSignals();
     stateTransitionPubSig.pubSignalsUnmarshal(
       byteEncoder.encode(JSON.stringify(proof.pub_signals))

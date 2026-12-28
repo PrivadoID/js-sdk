@@ -97,4 +97,61 @@ describe('EthStateStorage', () => {
       expect(result2).toEqual(result1);
     });
   });
+  describe('publishState - proof curve', () => {
+    // the shape snarkjs writes: `curve` names the field the circuit is compiled over
+    const proofOn = (curve: 'bn128' | 'bls12381') => ({
+      proof: {
+        pi_a: ['1', '2', '1'],
+        pi_b: [
+          ['3', '4'],
+          ['5', '6'],
+          ['1', '0']
+        ],
+        pi_c: ['7', '8', '1'],
+        protocol: 'groth16',
+        curve
+      },
+      pub_signals: [testIdBigInt.toString(), '1', '2', '1']
+    });
+    const signer = {} as never;
+
+    it('refuses a BLS12-381 proof before the contract is touched', async () => {
+      await expect(ethStateStorage.publishState(proofOn('bls12381'), signer)).rejects.toThrow(
+        VerifiableConstants.ERRORS.STATE_PUBLISH_BLS12381_UNSUPPORTED
+      );
+      expect(mockContract.connect).not.toHaveBeenCalled();
+      expect(mockContract.transitState.estimateGas).not.toHaveBeenCalled();
+    });
+
+    it('still sends a BN254 proof to State.transitState', async () => {
+      mockContract.connect.mockReturnValue(mockContract);
+      const reached = new Error('reached the contract');
+      mockContract.transitState.estimateGas.mockRejectedValue(reached);
+
+      await expect(ethStateStorage.publishState(proofOn('bn128'), signer)).rejects.toBe(reached);
+      expect(mockContract.transitState.estimateGas).toHaveBeenCalledWith(
+        testIdBigInt.toString(),
+        '1',
+        '2',
+        true,
+        ['1', '2'],
+        [
+          ['4', '3'],
+          ['6', '5']
+        ],
+        ['7', '8']
+      );
+    });
+
+    it('treats a proof with no curve as BN254, as every proof was before', async () => {
+      mockContract.connect.mockReturnValue(mockContract);
+      const reached = new Error('reached the contract');
+      mockContract.transitState.estimateGas.mockRejectedValue(reached);
+      const { curve: _curve, ...bnProof } = proofOn('bn128').proof;
+
+      await expect(
+        ethStateStorage.publishState({ ...proofOn('bn128'), proof: bnProof }, signer)
+      ).rejects.toBe(reached);
+    });
+  });
 });
