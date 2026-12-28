@@ -1,26 +1,14 @@
 /**
  * End-to-end V4 (BLS12-381) proof generation against the real proving keys.
  *
- * READ THIS BEFORE TRUSTING A GREEN RUN.
+ * A BLS12-381 issuer signs the core claim with a Jubjub key, and the credential says so:
+ * the proof suite is `JJSignature2026`, not `BJJSignature2021`, and that type is what tells
+ * a reader which curve to parse the 64 compressed signature bytes on. The round-trip tests
+ * below cover the JSON boundary the credential-circuit tests here do not reach on their own
+ * (`InMemoryDataSource.save` stores the live object by reference, so nothing is ever
+ * re-parsed), including generating a proof from a credential read back out of JSON.
  *
- * The credential-circuit tests here (credentialAtomicQueryV4, linkedMultiQueryV2)
- * prove something narrower than they appear to. They work only while the credential
- * stays in memory: `InMemoryDataSource.save` stores the live object by reference and
- * the credential wallet never serializes it, so `BJJSignatureProof2021.fromJSON` is
- * never reached and the credential keeps its curve-correct `JubjubSignature`.
- *
- * The moment a V4 credential crosses a JSON boundary — IndexedDB or localStorage,
- * an iden3comm message, a wallet reload — `fromJSON` (src/verifiable/proof.ts) parses
- * the issuer's claim signature with the BabyJubJub class unconditionally and the path
- * breaks — loudly, or worse, silently. The last two tests in this file pin both branches
- * deliberately; they assert a FAILURE and must keep asserting it until the credential
- * format carries its curve. If either ever starts passing, the limitation is gone and the
- * test should be inverted, not deleted.
- *
- * So: the V4 credential path is NOT production ready. Only `authV4` and `authV4-8-32`
- * are unblocked end to end.
- *
- * Merklized credentials on V4 are out of scope: `toCoreClaim` takes its merklized root
+ * Merklized credentials on V4 are still out of scope: `toCoreClaim` takes its merklized root
  * from @iden3/js-jsonld-merklization, which hashes with BN254 Poseidon. That failure is
  * pinned here too, for the same reason — so nobody has to rediscover it.
  *
@@ -32,11 +20,7 @@ import path from 'path';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { Blockchain, DID, DidMethod, MerklizedRootPosition, NetworkId } from '@iden3/js-iden3-core';
 import { Options } from '@iden3/js-jsonld-merklization';
-// the BLS12-381 signature class itself, to rebuild the round-tripped signature on the curve
-// the issuer actually signed on and show that it no longer verifies there
-import { Point as BlsPoint, Signature as BlsSignature } from '@iden3/js-crypto/bls12381';
 import {
-  BJJSignatureProof2021,
   BLS12381,
   BN254,
   CircuitId,
@@ -50,9 +34,10 @@ import {
   IdentityCreationOptions,
   IdentityWallet,
   JUBJUB_BLS12381,
-  JUBJUB_BN254,
+  JJSignatureProof2026,
   KMS,
   ProofService,
+  ProofType,
   W3CCredential,
   ZeroKnowledgeProofRequest,
   coreCurveFor,
@@ -317,100 +302,114 @@ describe.runIf(haveV4).sequential('V4 end to end', () => {
     ).rejects.toThrow(/SMTVerifier[\s\S]*ProcessQueryWithModifiers/);
   });
 
-  // Pins the R20 limitation: a V4 credential cannot survive a JSON round trip.
+  // A V4 credential survives a JSON round trip, and this is where that is pinned.
   //
-  // `BJJSignatureProof2021.fromJSON` (src/verifiable/proof.ts) parses the issuer's claim
-  // signature with `Signature.newFromCompressed`, the BabyJubJub class, regardless of the
-  // curve the issuer signed on. A BLS12-381 signature compresses to 64 bytes in exactly the
-  // same layout — 32 bytes of packed R8 then S — so the parse does not fail on length. It
-  // fails, or does not, on whether those first 32 bytes happen to decompress to a point of
-  // the *BabyJubJub* curve. There are therefore two outcomes, and BOTH are pinned below:
-  // the throwing one and the silent one, which is the dangerous one.
+  // It did not, until the credential started carrying its curve. `BJJSignatureProof2021`
+  // parsed the issuer's claim signature with the BabyJubJub class whatever curve the issuer
+  // signed on, and a BLS12-381 signature compresses to 64 bytes in the very same layout —
+  // 32 bytes of packed R8 then S — so nothing failed on length. It failed, or did not, on
+  // whether those first 32 bytes happened to decompress to a point of the *BabyJubJub*
+  // curve: for some claims it threw `unpackSignature failed`, and for others it SILENTLY
+  // returned a credential carrying a signature that was not the issuer's.
+  //
+  // A BLS12-381 issuer now produces a `JJSignatureProof2026` instead, whose `type` tells
+  // `W3CCredential.fromJSON` which curve to read the signature on. Both former failure
+  // branches are still exercised below, at the same two pinned nonces.
   //
   // THE PINNED REVOCATION NONCES ARE LOAD-BEARING. `issueCredential` picks a random
   // revocation nonce when none is given; the nonce goes into the core claim, so the claim
   // digest and the issuer's (deterministic) signature over it change with every run. Over
-  // nonces 0..39 with the V4_SEED_* identities, 11 of 40 land on the silent branch, so an
-  // unpinned nonce makes whichever of these two tests asserts the other branch fail about a
-  // quarter of the time. Nonce 0 selects the throwing branch, nonce 5 the silent one; both
-  // are stable because every input to the signature is derived from the fixed seeds.
-  //
-  // Both tests assert a FAILURE and must keep asserting it until the credential format
-  // carries its curve. If either starts failing because the behavior improved, the
-  // limitation is gone and the test should be inverted, not deleted.
-  const ROUND_TRIP_NONCE_UNPACK_THROWS = 0;
-  const ROUND_TRIP_NONCE_SILENT_CORRUPTION = 5;
+  // nonces 0..39 with the V4_SEED_* identities, 11 of 40 produced signature bytes that also
+  // decompressed on BabyJubJub. Nonce 0 is one that did not — the branch that used to throw;
+  // nonce 5 is one that did — the silent branch, the dangerous one. Both are stable because
+  // every input to the signature is derived from the fixed seeds.
+  const ROUND_TRIP_NONCE_FORMERLY_THREW = 0;
+  const ROUND_TRIP_NONCE_FORMERLY_CORRUPTED = 5;
 
-  it('a V4 credential cannot survive a JSON round trip: the parse throws', async () => {
+  for (const [branch, nonce] of [
+    ['bytes that are not a BabyJubJub point', ROUND_TRIP_NONCE_FORMERLY_THREW],
+    ['bytes that are also a BabyJubJub point', ROUND_TRIP_NONCE_FORMERLY_CORRUPTED]
+  ] as [string, number][]) {
+    it(`a V4 credential survives a JSON round trip: ${branch}`, async () => {
+      const cred = await idWallet.issueCredential(issuerDID, claimRequest(nonce), merklizeOpts);
+
+      // the issuer is on BLS12-381, so the suite it emits is the BLS12-381 one
+      const issued = cred.getSignatureProof();
+      expect(issued).toBeInstanceOf(JJSignatureProof2026);
+      expect(issued?.type).toBe(ProofType.JJSignature);
+      expect(cred.getBJJSignature2021Proof()).toBeUndefined();
+      const [issuedR8x, issuedR8y, issuedS] = JUBJUB_BLS12381.r8s(
+        (issued as JJSignatureProof2026).signature
+      );
+
+      const json = JSON.parse(JSON.stringify(cred));
+      expect(json.proof[0].type).toBe('JJSignature2026');
+
+      const restored = W3CCredential.fromJSON(json);
+      const roundTripped = restored.getSignatureProof();
+      expect(roundTripped).toBeInstanceOf(JJSignatureProof2026);
+
+      // the same point and scalar came back, not a different point with the same y
+      const [restoredR8x, restoredR8y, restoredS] = JUBJUB_BLS12381.r8s(
+        (roundTripped as JJSignatureProof2026).signature
+      );
+      expect(restoredR8x).toBe(issuedR8x);
+      expect(restoredR8y).toBe(issuedR8y);
+      expect(restoredS).toBe(issuedS);
+
+      // and it is still the issuer's signature: their BLS12-381 key accepts it over the
+      // digest of the round-tripped claim, which is itself unchanged
+      const issuerAuth = await credWallet.getAuthBJJCredential(issuerDID);
+      const pubKey = JUBJUB_BLS12381.publicKeyFromHex(
+        await kms.publicKey(getKMSIdByAuthCredential(issuerAuth, BLS12381))
+      );
+      expect((roundTripped as JJSignatureProof2026).coreClaim.hex()).toBe(
+        (issued as JJSignatureProof2026).coreClaim.hex()
+      );
+      const { hi, hv } = coreCurveFor(BLS12381).hiHv(
+        (roundTripped as JJSignatureProof2026).coreClaim
+      );
+      const digest = poseidonForCurve(BLS12381).hash([hi, hv]);
+      expect(pubKey.verifyPoseidon(digest, (roundTripped as JJSignatureProof2026).signature)).toBe(
+        true
+      );
+
+      // the whole credential really did survive, not just the signature
+      expect(JSON.stringify(restored)).toBe(JSON.stringify(cred));
+    });
+  }
+
+  it('a round-tripped V4 credential still produces a credentialAtomicQueryV4 proof', async () => {
     const cred = await idWallet.issueCredential(
       issuerDID,
-      claimRequest(ROUND_TRIP_NONCE_UNPACK_THROWS),
+      claimRequest(ROUND_TRIP_NONCE_FORMERLY_CORRUPTED + 1),
       merklizeOpts
     );
-    const inMemory = cred.getBJJSignature2021Proof();
-    expect(inMemory).toBeDefined();
+    // the credential as a wallet would read it back off disk, not the live object
+    const restored = W3CCredential.fromJSON(JSON.parse(JSON.stringify(cred)));
 
-    // in memory the signature is the BLS12-381 object the issuer actually produced
-    expect(() => JUBJUB_BLS12381.r8s((inMemory as BJJSignatureProof2021).signature)).not.toThrow();
-
-    // serializing is fine; it is reading the credential back that breaks. Anything that
-    // throws on this line fails the test on its own message rather than being mistaken
-    // for the limitation below.
-    const json = JSON.parse(JSON.stringify(cred));
-
-    // these signature bytes are not a BabyJubJub point, so the credential never even comes
-    // back, let alone with a readable signature
-    expect(() => W3CCredential.fromJSON(json)).toThrow(/unpackSignature/);
-  });
-
-  it('a V4 credential cannot survive a JSON round trip: the parse silently corrupts', async () => {
-    const cred = await idWallet.issueCredential(
-      issuerDID,
-      claimRequest(ROUND_TRIP_NONCE_SILENT_CORRUPTION),
-      merklizeOpts
+    const res = await proofService.generateProof(
+      {
+        id: 1,
+        circuitId: CircuitId.AtomicQueryV4,
+        optional: false,
+        query: {
+          allowedIssuers: ['*'],
+          type: 'KYCAgeCredential',
+          context: NON_MERKLIZED_CONTEXT,
+          credentialSubject: { documentType: { $eq: 99 } }
+        }
+      },
+      userDID,
+      { credential: restored, skipRevocation: true }
     );
-    const issued = cred.getBJJSignature2021Proof() as BJJSignatureProof2021;
-    expect(issued).toBeDefined();
-    const [issuedR8x, issuedR8y, issuedS] = JUBJUB_BLS12381.r8s(issued.signature);
-
-    const json = JSON.parse(JSON.stringify(cred));
-
-    // the dangerous branch: these bytes DO decompress on BabyJubJub, so nothing throws and
-    // the caller gets a credential back that looks intact
-    const restored = W3CCredential.fromJSON(json);
-    const roundTripped = restored.getBJJSignature2021Proof() as BJJSignatureProof2021;
-    expect(roundTripped).toBeDefined();
-
-    // but the signature it carries is not the issuer's. Compression packs y and the sign of
-    // x, so reading the same 32 bytes on the wrong curve keeps y and S and recovers a
-    // DIFFERENT x — a different point, on a curve the issuer never signed on.
-    const [restoredR8x, restoredR8y, restoredS] = JUBJUB_BN254.r8s(roundTripped.signature);
-    expect(restoredR8y).toBe(issuedR8y);
-    expect(restoredS).toBe(issuedS);
-    expect(restoredR8x).not.toBe(issuedR8x);
-
-    // and it does not verify: the issuer's BLS12-381 key accepts the signature it produced
-    // and rejects the round-tripped one, over the very same claim digest
-    const issuerAuth = await credWallet.getAuthBJJCredential(issuerDID);
-    const pubKey = JUBJUB_BLS12381.publicKeyFromHex(
-      await kms.publicKey(getKMSIdByAuthCredential(issuerAuth, BLS12381))
-    );
-    const { hi, hv } = coreCurveFor(BLS12381).hiHv(issued.coreClaim);
-    const digest = poseidonForCurve(BLS12381).hash([hi, hv]);
-    expect(pubKey.verifyPoseidon(digest, issued.signature)).toBe(true);
+    expect(res.circuitId).toBe('credentialAtomicQueryV4-16-16-64');
     expect(
-      pubKey.verifyPoseidon(
-        digest,
-        new BlsSignature(new BlsPoint(restoredR8x, restoredR8y), restoredS)
+      await proofService.verifyProof(
+        { proof: res.proof, pub_signals: res.pub_signals },
+        res.circuitId as CircuitId
       )
-    ).toBe(false);
-
-    // the corruption surfaces far from here in real use: `AtomicQueryV3Inputs.inputsMarshal`
-    // reads the signature through the BLS12-381 adapter, which finds a BabyJubJub object and
-    // fails on a missing `r8`. Asserted directly so nobody has to rediscover where it lands.
-    expect(() => JUBJUB_BLS12381.r8s(roundTripped.signature)).toThrow(
-      /Cannot read properties of undefined/
-    );
+    ).toBe(true);
   });
 
   // Task 11 left `toCoreClaim`'s curve change covered only by type checking. This pins it
@@ -427,7 +426,7 @@ describe.runIf(haveV4).sequential('V4 end to end', () => {
     expect(slots[2]).toBe(19960424n);
     expect(slots[3]).toBe(99n);
 
-    const sigProof = cred.getBJJSignature2021Proof() as BJJSignatureProof2021;
+    const sigProof = cred.getSignatureProof() as JJSignatureProof2026;
     expect(sigProof).toBeDefined();
 
     const issuerAuth = await credWallet.getAuthBJJCredential(issuerDID);

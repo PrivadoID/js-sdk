@@ -26,7 +26,7 @@ const makeCtx = (
       credential: {
         issuer,
         getIden3SparseMerkleTreeProof: () => undefined,
-        getBJJSignature2021Proof: () => undefined
+        getSignatureProof: () => undefined
       },
       credentialCoreClaim: new Claim()
     } as never,

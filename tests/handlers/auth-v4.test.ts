@@ -7,21 +7,11 @@
  * authV4-8-32, that token being unpacked and verified again, and the response's
  * credentialAtomicQueryV4 query proof being checked by the verifier.
  *
- * READ THIS BEFORE TRUSTING A GREEN RUN.
- *
- * `AuthHandler.handleAuthorizationRequest` cannot serve a V4 query request from the
- * wallet: finding the credential goes through `CredentialStorage.findCredentialsByQuery`,
- * which runs every stored credential through `W3CCredential.fromJSON`, and that parses
- * the issuer's claim signature as BabyJubJub unconditionally (the R20 limitation pinned
- * in v4-e2e.test.ts). Depending on the claim that parse either throws or SILENTLY yields a
- * credential with the wrong signature. The last test here pins that failure deliberately;
- * it asserts a FAILURE and must keep asserting it until the credential carries its curve.
- *
- * So the query round trips below hand the credential to the handler explicitly, through
- * `AuthHandler.handle`'s `credentials` option, and pack the response with the package
- * manager — the same two steps `handleAuthorizationRequest` performs internally, minus
- * the credential lookup it cannot do. The auth-only round trips do go through
- * `handleAuthorizationRequest` unchanged, because no credential is looked up there.
+ * Everything but the profile test runs through `AuthHandler.handleAuthorizationRequest`,
+ * credential lookup included. That lookup goes through `CredentialStorage.findCredentialsByQuery`,
+ * which rebuilds every stored credential with `W3CCredential.fromJSON`; it serves V4
+ * credentials because a BLS12-381 issuer's claim signature now travels as a
+ * `JJSignature2026` proof, whose type says which curve to read it on.
  *
  * Profiles are BN254-only and have no V4 counterpart: `generateProfileDID` hashes the
  * profile id with BN254 Poseidon whatever the identity's curve, so the V4 circuits'
@@ -67,14 +57,20 @@ import {
   IPackageManager,
   IdentityCreationOptions,
   IdentityWallet,
+  JJSignatureProof2026,
+  JUBJUB_BLS12381,
+  KMS,
   PROTOCOL_CONSTANTS,
   ProofService,
+  ProofType,
   W3CCredential,
   ZeroKnowledgeProofRequest,
   buildAccept,
   byteDecoder,
   byteEncoder,
-  coreCurveFor
+  coreCurveFor,
+  getKMSIdByAuthCredential,
+  poseidonForCurve
 } from '../../src';
 import { AcceptAuthCircuits, MediaType, ProtocolVersion } from '../../src/iden3comm/constants';
 import {
@@ -108,6 +104,7 @@ describe.runIf(haveV4).sequential('auth V4 (bls12381)', () => {
   let dataStorage: IDataStorage;
   let proofService: ProofService;
   let packageMgr: IPackageManager;
+  let kms: KMS;
   let authHandler: AuthHandler;
   let userDID: DID;
   let issuerDID: DID;
@@ -185,6 +182,8 @@ describe.runIf(haveV4).sequential('auth V4 (bls12381)', () => {
   /**
    * What `handleAuthorizationRequest` does, with the credential handed in rather than
    * looked up: build the response (query proof included) and pack it as an authV4 JWZ.
+   * Only the profile test needs this, to keep the credential it uses out of the wallet
+   * and so out of every other test's lookup.
    */
   const respondWithCredential = async (
     holderDID: DID,
@@ -220,7 +219,7 @@ describe.runIf(haveV4).sequential('auth V4 (bls12381)', () => {
       new LocalTreeRevocationResolver(() => idWallet)
     );
     credWallet = new CredentialWallet(dataStorage, resolvers);
-    const kms = registerKeyProvidersInMemoryKMS();
+    kms = registerKeyProvidersInMemoryKMS();
     idWallet = new IdentityWallet(kms, dataStorage, credWallet);
     merklizeOpts = { documentLoader: schemaLoaderForTests() };
     proofService = new ProofService(
@@ -277,6 +276,8 @@ describe.runIf(haveV4).sequential('auth V4 (bls12381)', () => {
     profileDID = await idWallet.createProfile(userDID, 777, issuerDID.string());
 
     userCred = await idWallet.issueCredential(issuerDID, claimRequest(userDID), merklizeOpts);
+    // the handler looks this one up out of the wallet; `profileCred` is handed in directly
+    await credWallet.save(userCred);
     profileCred = await idWallet.issueCredential(issuerDID, claimRequest(profileDID), merklizeOpts);
   });
 
@@ -315,12 +316,16 @@ describe.runIf(haveV4).sequential('auth V4 (bls12381)', () => {
     });
 
     it(`auth round trip with ${authCircuitId} and ${CircuitId.AtomicQueryV4}`, async () => {
+      // the credential is found in the wallet, not handed in: `findCredentialsByQuery`
+      // rebuilds it from JSON on the way out, which is the step V4 used to fall over on
       const req = authRequest([queryRequest()], acceptCircuit);
-      const { authResponse, token } = await respondWithCredential(
+      const { authResponse, token } = await authHandler.handleAuthorizationRequest(
         userDID,
-        req,
-        authCircuitId,
-        userCred
+        byteEncoder.encode(JSON.stringify(req)),
+        {
+          mediaType: MediaType.ZKPMessage,
+          preferredAuthProvingMethod: new ProvingMethodAlg('groth16', authCircuitId)
+        }
       );
 
       const parsed = await Token.parse(token);
@@ -365,7 +370,14 @@ describe.runIf(haveV4).sequential('auth V4 (bls12381)', () => {
 
   it('a tampered authorization response does not verify', async () => {
     const req = authRequest([queryRequest()], AcceptAuthCircuits.AuthV4);
-    const { authResponse } = await respondWithCredential(userDID, req, CircuitId.AuthV4, userCred);
+    const { authResponse } = await authHandler.handleAuthorizationRequest(
+      userDID,
+      byteEncoder.encode(JSON.stringify(req)),
+      {
+        mediaType: MediaType.ZKPMessage,
+        preferredAuthProvingMethod: new ProvingMethodAlg('groth16', CircuitId.AuthV4)
+      }
+    );
 
     // the unmodified response verifies, so the rejection below is the tampering and
     // nothing else
@@ -410,38 +422,33 @@ describe.runIf(haveV4).sequential('auth V4 (bls12381)', () => {
     );
   });
 
-  // Pins the R20 limitation at the iden3comm layer. `handleAuthorizationRequest` looks the
-  // credential up with `CredentialStorage.findCredentialsByQuery`, which rebuilds every
-  // stored credential with `W3CCredential.fromJSON`; that parses the issuer's claim
-  // signature as BabyJubJub regardless of curve, and a BLS12-381 signature is outside the
-  // BabyJubJub field. This test asserts a FAILURE and must keep asserting it until the
-  // credential format carries its curve. If it ever starts passing, the limitation is gone
-  // and the test should be inverted, not deleted — and the query round trips above can then
-  // go through `handleAuthorizationRequest` like the V2/V3 ones do.
-  //
-  // The limitation has two faces, and which one shows depends on the claim: the first 64
-  // bytes of a BLS12-381 signature decompress to a point on the BabyJubJub curve for some
-  // claims and not others. When they do not, `fromJSON` throws 'unpackSignature failed';
-  // when they do, it SILENTLY returns a credential carrying a BabyJubJub signature that is
-  // not the issuer's, and the corruption only surfaces later, in `inputsMarshal`. The
-  // revocation nonce is pinned so the test always takes the second, quieter branch — the
-  // worse of the two, and the one worth keeping in sight.
-  it('a V4 query request cannot be served from the credential wallet', async () => {
-    const req0 = claimRequest(userDID);
-    const stored = await idWallet.issueCredential(
-      issuerDID,
-      { ...req0, revocationOpts: { ...req0.revocationOpts, nonce: 1000 } },
-      merklizeOpts
-    );
-    await credWallet.save(stored);
-    const req = authRequest([queryRequest()], AcceptAuthCircuits.AuthV4);
+  // The lookup the query round trips above depend on, asserted on its own so a failure
+  // there is not mistaken for a proving failure. `findCredentialsByQuery` rebuilds every
+  // stored credential with `W3CCredential.fromJSON`; before the credential carried its
+  // curve this either threw 'unpackSignature failed' or, worse, silently returned a
+  // BabyJubJub signature that was not the issuer's.
+  it('a V4 credential comes back out of the credential wallet intact', async () => {
+    const [found] = await credWallet.findByQuery({
+      allowedIssuers: ['*'],
+      type: 'KYCAgeCredential',
+      context: V4_NON_MERKLIZED_CONTEXT,
+      credentialSubjectId: userDID.string()
+    });
+    expect(found).toBeDefined();
+    // not the object that was saved: the wallet serialized and re-parsed it
+    expect(found).not.to.be.eq(userCred);
+    expect(JSON.stringify(found)).to.be.eq(JSON.stringify(userCred));
 
-    // `jubjub-curves.ts` reads `.x` off the r8 point the BabyJubJub parse never produced
-    await expect(
-      authHandler.handleAuthorizationRequest(userDID, byteEncoder.encode(JSON.stringify(req)), {
-        mediaType: MediaType.ZKPMessage,
-        preferredAuthProvingMethod: new ProvingMethodAlg('groth16', CircuitId.AuthV4)
-      })
-    ).rejects.toThrow(/Cannot read properties of undefined/);
+    const sigProof = found.getSignatureProof() as JJSignatureProof2026;
+    expect(sigProof).toBeInstanceOf(JJSignatureProof2026);
+    expect(sigProof.type).to.be.eq(ProofType.JJSignature);
+    const issuerAuth = await credWallet.getAuthBJJCredential(issuerDID);
+    const pubKey = JUBJUB_BLS12381.publicKeyFromHex(
+      await kms.publicKey(getKMSIdByAuthCredential(issuerAuth, BLS12381))
+    );
+    const { hi, hv } = coreCurveFor(BLS12381).hiHv(sigProof.coreClaim);
+    expect(
+      pubKey.verifyPoseidon(poseidonForCurve(BLS12381).hash([hi, hv]), sigProof.signature)
+    ).to.be.eq(true);
   });
 });

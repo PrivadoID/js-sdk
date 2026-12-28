@@ -43,7 +43,7 @@ const skipRevocationCtx = (circuitId: CircuitId) => {
       credential: {
         issuer,
         getIden3SparseMerkleTreeProof: () => smtProof,
-        getBJJSignature2021Proof: () => undefined
+        getSignatureProof: () => undefined
       },
       credentialCoreClaim: new Claim(),
       // what proof-service passes when the query skips the revocation check

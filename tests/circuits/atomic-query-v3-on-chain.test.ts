@@ -23,114 +23,119 @@ import { describe, expect, it } from 'vitest';
 import { byteDecoder, byteEncoder, calculateQueryHashV3, ProofType } from '../../src';
 
 describe('atomic-query-v3', () => {
-  it('TestAttrQueryV3OnChain_SigPart_PrepareInputs', async () => {
-    const user = await IdentityTest.newIdentity(userPK);
-    const issuer = await IdentityTest.newIdentity(issuerPK);
+  // Both claim-signature suites are signature proofs to the circuit: the gate in
+  // `inputsMarshal` keys off the proof type, and a JJSignature2026 credential that fell
+  // through it would silently marshal as an MTP proof. Same inputs, same expected witness.
+  for (const proofType of [ProofType.BJJSignature, ProofType.JJSignature]) {
+    it(`TestAttrQueryV3OnChain_SigPart_PrepareInputs (${proofType})`, async () => {
+      const user = await IdentityTest.newIdentity(userPK);
+      const issuer = await IdentityTest.newIdentity(issuerPK);
 
-    const nonce = BigInt(0);
+      const nonce = BigInt(0);
 
-    const subjectID = user.id;
-    const nonceSubject = BigInt(0);
+      const subjectID = user.id;
+      const nonceSubject = BigInt(0);
 
-    const claim = defaultUserClaim(subjectID);
+      const claim = defaultUserClaim(subjectID);
 
-    const claimSig = await issuer.signClaim(claim);
+      const claimSig = await issuer.signClaim(claim);
 
-    const issuerClaimNonRevMtp = await issuer.claimRevMTPRaw(claim);
+      const issuerClaimNonRevMtp = await issuer.claimRevMTPRaw(claim);
 
-    const issuerAuthClaimNonRevMtp = await issuer.claimRevMTPRaw(issuer.authClaim);
-    const issuerAuthClaimMtp = await issuer.claimMTPRaw(issuer.authClaim);
+      const issuerAuthClaimNonRevMtp = await issuer.claimRevMTPRaw(issuer.authClaim);
+      const issuerAuthClaimMtp = await issuer.claimMTPRaw(issuer.authClaim);
 
-    const gTree = globalTree();
+      const gTree = globalTree();
 
-    await gTree.add(issuer.id.bigInt(), (await issuer.state()).bigInt());
-    const globalProof = await gTree.generateProof(user.id.bigInt());
+      await gTree.add(issuer.id.bigInt(), (await issuer.state()).bigInt());
+      const globalProof = await gTree.generateProof(user.id.bigInt());
 
-    const authClaimIncMTP = await user.claimMTPRaw(user.authClaim);
-    const authClaimNonRevMTP = await user.claimRevMTPRaw(user.authClaim);
-    const challenge = BigInt(10);
-    const signature = user.signBJJ(challenge);
+      const authClaimIncMTP = await user.claimMTPRaw(user.authClaim);
+      const authClaimNonRevMTP = await user.claimRevMTPRaw(user.authClaim);
+      const challenge = BigInt(10);
+      const signature = user.signBJJ(challenge);
 
-    const inputs = new AtomicQueryV3OnChainInputs();
+      const inputs = new AtomicQueryV3OnChainInputs();
 
-    inputs.requestID = BigInt(23);
-    inputs.id = user.id;
-    inputs.profileNonce = nonce;
-    inputs.claimSubjectProfileNonce = nonceSubject;
-    inputs.claim = {
-      issuerID: issuer.id,
-      claim: claim,
-      nonRevProof: {
-        treeState: {
-          state: await issuer.state(),
-          claimsRoot: await issuer.clt.root(),
-          revocationRoot: await issuer.ret.root(),
-          rootOfRoots: await issuer.rot.root()
-        },
-        proof: issuerClaimNonRevMtp.proof
-      },
-      signatureProof: {
-        signature: claimSig,
-        issuerAuthClaim: issuer.authClaim,
-        issuerAuthIncProof: {
+      inputs.requestID = BigInt(23);
+      inputs.id = user.id;
+      inputs.profileNonce = nonce;
+      inputs.claimSubjectProfileNonce = nonceSubject;
+      inputs.claim = {
+        issuerID: issuer.id,
+        claim: claim,
+        nonRevProof: {
           treeState: {
             state: await issuer.state(),
             claimsRoot: await issuer.clt.root(),
             revocationRoot: await issuer.ret.root(),
             rootOfRoots: await issuer.rot.root()
           },
-          proof: issuerAuthClaimMtp.proof
+          proof: issuerClaimNonRevMtp.proof
         },
-        issuerAuthNonRevProof: {
-          treeState: {
-            state: await issuer.state(),
-            claimsRoot: await issuer.clt.root(),
-            revocationRoot: await issuer.ret.root(),
-            rootOfRoots: await issuer.rot.root()
+        signatureProof: {
+          signature: claimSig,
+          issuerAuthClaim: issuer.authClaim,
+          issuerAuthIncProof: {
+            treeState: {
+              state: await issuer.state(),
+              claimsRoot: await issuer.clt.root(),
+              revocationRoot: await issuer.ret.root(),
+              rootOfRoots: await issuer.rot.root()
+            },
+            proof: issuerAuthClaimMtp.proof
           },
-          proof: issuerAuthClaimNonRevMtp.proof
+          issuerAuthNonRevProof: {
+            treeState: {
+              state: await issuer.state(),
+              claimsRoot: await issuer.clt.root(),
+              revocationRoot: await issuer.ret.root(),
+              rootOfRoots: await issuer.rot.root()
+            },
+            proof: issuerAuthClaimNonRevMtp.proof
+          }
         }
-      }
-    };
+      };
 
-    const query = new Query();
-    query.operator = Operators.EQ;
-    query.slotIndex = 2;
-    query.values = [BigInt(10)];
-    inputs.query = query;
-    inputs.currentTimeStamp = timestamp;
-    inputs.proofType = ProofType.BJJSignature;
+      const query = new Query();
+      query.operator = Operators.EQ;
+      query.slotIndex = 2;
+      query.values = [BigInt(10)];
+      inputs.query = query;
+      inputs.currentTimeStamp = timestamp;
+      inputs.proofType = proofType;
 
-    inputs.authClaim = user.authClaim;
-    inputs.authClaimIncMtp = authClaimIncMTP.proof;
-    inputs.authClaimNonRevMtp = authClaimNonRevMTP.proof;
+      inputs.authClaim = user.authClaim;
+      inputs.authClaimIncMtp = authClaimIncMTP.proof;
+      inputs.authClaimNonRevMtp = authClaimNonRevMTP.proof;
 
-    inputs.treeState = {
-      state: await user.state(),
-      claimsRoot: await user.clt.root(),
-      revocationRoot: await user.ret.root(),
-      rootOfRoots: await user.rot.root()
-    };
-    inputs.signature = signature;
-    inputs.challenge = challenge;
-    inputs.gistProof = {
-      root: await gTree.root(),
-      proof: globalProof.proof
-    };
+      inputs.treeState = {
+        state: await user.state(),
+        claimsRoot: await user.clt.root(),
+        revocationRoot: await user.ret.root(),
+        rootOfRoots: await user.rot.root()
+      };
+      inputs.signature = signature;
+      inputs.challenge = challenge;
+      inputs.gistProof = {
+        root: await gTree.root(),
+        proof: globalProof.proof
+      };
 
-    inputs.linkNonce = BigInt(0);
-    inputs.verifierID = Id.fromBigInt(
-      BigInt('21929109382993718606847853573861987353620810345503358891473103689157378049')
-    );
-    inputs.nullifierSessionID = BigInt(32);
-    inputs.isBJJAuthEnabled = 1;
+      inputs.linkNonce = BigInt(0);
+      inputs.verifierID = Id.fromBigInt(
+        BigInt('21929109382993718606847853573861987353620810345503358891473103689157378049')
+      );
+      inputs.nullifierSessionID = BigInt(32);
+      inputs.isBJJAuthEnabled = 1;
 
-    const bytesInputs = inputs.inputsMarshal();
+      const bytesInputs = inputs.inputsMarshal();
 
-    const actualJson = JSON.parse(byteDecoder.decode(bytesInputs));
+      const actualJson = JSON.parse(byteDecoder.decode(bytesInputs));
 
-    expect(actualJson).to.deep.equal(expectedSigJson);
-  });
+      expect(actualJson).to.deep.equal(expectedSigJson);
+    });
+  }
 
   it('TestAttrQueryV3OnChain_MTPPart_PrepareInputs', async () => {
     const user = await IdentityTest.newIdentity(userPK);

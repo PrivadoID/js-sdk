@@ -44,6 +44,15 @@ consequently substitutes a state storage returning `root: 0n, siblings: []`. The
 no caveat on the wire - a peer that selects them against a non-empty GIST will see the proof fail
 to generate. A BLS12-381 GIST contract is needed before V4 auth is usable in general.
 
+**`JJSignature2026` is not published at `schema.iden3.io` yet.** A BLS12-381 issuer signs the core
+claim with a Jubjub key, so `issueCredential` emits a `JJSignature2026` proof rather than
+`BJJSignature2021` - both curves compress a signature to the same 64 bytes, and the proof type is
+what says which curve to read them on. The SDK carries the context definition for it in
+`VerifiableConstants.JSONLD_SCHEMA.IDEN3_PROOFS_DEFINITION_DOCUMENT`, mirroring the
+`BJJSignature2021` one, but its `@id` and `@vocab` will not resolve until the real iden3proofs
+context is published. `W3CCredential.verifyProof` rejects `JJSignature2026` for now:
+`verifyBJJSignatureProof` is BN254-only.
+
 **Consumers need `moduleResolution` of `node16`, `nodenext` or `bundler`.** The emitted
 `dist/types/circuits/curves.d.ts` imports from `@iden3/js-jwz/bls12381`, a subpath declared in that
 package's `exports` map. The legacy `node10` resolution does not read `exports`, so it cannot
