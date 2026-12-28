@@ -76,9 +76,10 @@ export const toClaimNonRevStatus = (
  * converts state info from smart contract to gist proof
  *
  * @param {StateProof} smtProof  - state proof from smart contract
+ * @param {Curve} [curve] - curve the state contract's tree hashes over, BN254 by default
  * @returns {GISTProof}
  */
-export const toGISTProof = (smtProof: StateProof): GISTProof => {
+export const toGISTProof = (smtProof: StateProof, curve: Curve = BN254): GISTProof => {
   let existence = false;
   let nodeAux: NodeAux | undefined;
 
@@ -87,17 +88,17 @@ export const toGISTProof = (smtProof: StateProof): GISTProof => {
   } else {
     if (smtProof.auxExistence) {
       nodeAux = {
-        key: Hash.fromBigInt(smtProof.auxIndex),
-        value: Hash.fromBigInt(smtProof.auxValue)
+        key: Hash.fromBigInt(smtProof.auxIndex, curve),
+        value: Hash.fromBigInt(smtProof.auxValue, curve)
       };
     }
   }
 
-  const allSiblings: Hash[] = smtProof.siblings.map((s) => Hash.fromBigInt(s));
+  const allSiblings: Hash[] = smtProof.siblings.map((s) => Hash.fromBigInt(s, curve));
 
   const proof = new Proof({ siblings: allSiblings, nodeAux: nodeAux, existence: existence });
 
-  const root = Hash.fromBigInt(smtProof.root);
+  const root = Hash.fromBigInt(smtProof.root, curve);
 
   return {
     root,

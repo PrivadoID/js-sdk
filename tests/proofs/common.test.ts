@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { parseQueryMetadata } from '../../src';
+import { BLS12381, parseQueryMetadata } from '../../src';
+import { toGISTProof } from '../../src/proof/common';
 import { schemaLoaderForTests } from '../mocks/schema';
 
 describe('parseQueryMetadata', () => {
@@ -65,5 +66,31 @@ describe('parseQueryMetadata', () => {
         merklizeOpts
       )
     ).rejects.toThrow('operator value should be undefined for 16 operator');
+  });
+});
+
+describe('toGISTProof', () => {
+  it('range checks a state contract proof on the curve it is given', () => {
+    // a StateBls value: inside the BLS12-381 field, above the BN254 modulus
+    const big = BLS12381.modulus - 1n;
+    const stateProof = {
+      root: big,
+      existence: false,
+      siblings: [big],
+      index: 0n,
+      value: 0n,
+      auxExistence: true,
+      auxIndex: big,
+      auxValue: big
+    };
+
+    const { root, proof } = toGISTProof(stateProof, BLS12381);
+    expect(root.bigInt()).toBe(big);
+    expect(proof.allSiblings()[0].bigInt()).toBe(big);
+    expect(proof.nodeAux?.key.bigInt()).toBe(big);
+    expect(proof.nodeAux?.value.bigInt()).toBe(big);
+
+    // BN254 stays the default
+    expect(() => toGISTProof(stateProof)).toThrow(/bn254 finite field/);
   });
 });
