@@ -19,15 +19,16 @@ import { fileURLToPath } from 'node:url';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 /**
- * The circuits this SDK can exercise. `credentialAtomicQueryV4OnChain`,
- * `credentialAtomicQueryV4OnChain-16-16-64-16-32` and `stateTransitionV4` are built
- * upstream but are deliberately out of scope here, so they are not copied.
+ * The circuits this SDK can exercise. `stateTransitionV4` is built upstream but is
+ * deliberately out of scope here, so it is not copied.
  */
 const CIRCUITS = [
   'authV4',
   'authV4-8-32',
   'credentialAtomicQueryV4',
   'credentialAtomicQueryV4-16-16-64',
+  'credentialAtomicQueryV4OnChain',
+  'credentialAtomicQueryV4OnChain-16-16-64-16-32',
   'linkedMultiQuery3V2',
   'linkedMultiQuery5V2',
   'linkedMultiQueryV2'

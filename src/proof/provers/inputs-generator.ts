@@ -643,7 +643,7 @@ export class InputGenerator {
     const query = circuitQueries[0];
 
     const stateProof = await this._stateStorage.getGISTProof(id.bigInt());
-    const gistProof = toGISTProof(stateProof);
+    const gistProof = toGISTProof(stateProof, getCurveForCircuitId(proofReq.circuitId));
 
     const mtLevelsProofs: { proof?: Proof; levelKey: keyof CircuitSubversion }[] = [
       { proof: circuitClaimData.nonRevProof.proof, levelKey: 'mtLevel' },
@@ -666,6 +666,7 @@ export class InputGenerator {
     };
 
     const circuitInputs = new AtomicQueryV3OnChainInputs({ mtLevel, mtLevelClaim, mtLevelOnChain });
+    circuitInputs.curve = getCurveForCircuitId(proofReq.circuitId);
     circuitInputs.id = DID.idFromDID(identifier);
     circuitInputs.claim = {
       issuerID: circuitClaimData?.issuerId,
@@ -803,6 +804,10 @@ export class InputGenerator {
   // V4 circuits take the same inputs as their V3 / V1 siblings; the curve lives in the artifacts
   credentialAtomicQueryV4PrepareInputs = async (ctx: InputContext): Promise<GenerateInputsResult> =>
     this.credentialAtomicQueryV3PrepareInputs(ctx);
+
+  credentialAtomicQueryV4OnChainPrepareInputs = async (
+    ctx: InputContext
+  ): Promise<GenerateInputsResult> => this.credentialAtomicQueryV3OnChainPrepareInputs(ctx);
 
   linkedMultiQueryV2PrepareInputs = async (ctx: InputContext): Promise<GenerateInputsResult> =>
     this.linkedMultiQueryPrepareInputs(ctx);

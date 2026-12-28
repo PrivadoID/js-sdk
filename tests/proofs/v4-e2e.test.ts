@@ -19,8 +19,11 @@ import { existsSync } from 'fs';
 import path from 'path';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { Blockchain, DID, DidMethod, MerklizedRootPosition, NetworkId } from '@iden3/js-iden3-core';
+import { Hash, Proof, rootFromProof } from '@iden3/js-merkletree';
+import { BLS12381 as MT_BLS12381 } from '@iden3/js-merkletree/bls12381';
 import { Options } from '@iden3/js-jsonld-merklization';
 import {
+  AtomicQueryV3OnChainPubSignals,
   BLS12381,
   BN254,
   CircuitId,
@@ -42,6 +45,7 @@ import {
   ZeroKnowledgeProofRequest,
   coreCurveFor,
   type Curve,
+  byteEncoder,
   getKMSIdByAuthCredential,
   poseidonForCurve
 } from '../../src';
@@ -59,6 +63,10 @@ import { schemaLoaderForTests } from '../mocks/schema';
 
 const TESTDATA = path.join(__dirname, './testdata');
 const haveV4 = existsSync(path.join(TESTDATA, 'authV4', 'circuit_final.zkey'));
+const haveV4OnChain = [
+  'credentialAtomicQueryV4OnChain',
+  'credentialAtomicQueryV4OnChain-16-16-64-16-32'
+].every((id) => existsSync(path.join(TESTDATA, id, 'circuit_final.zkey')));
 
 const NON_MERKLIZED_SCHEMA = V4_NON_MERKLIZED_SCHEMA;
 const NON_MERKLIZED_CONTEXT = V4_NON_MERKLIZED_CONTEXT;
@@ -256,6 +264,85 @@ describe.runIf(haveV4).sequential('V4 end to end', () => {
           res.circuitId as CircuitId
         )
       ).toBe(true);
+    });
+  }
+
+  // The GIST depth picks the circuit: more than 31 siblings do not fit the 32 level
+  // subversion. The siblings are the largest BLS12-381 field elements, far above the BN254
+  // modulus, so a GIST proof read on BN254 anywhere on the way would throw.
+  for (const [gistDepth, expectedCircuit] of [
+    [0, 'credentialAtomicQueryV4OnChain-16-16-64-16-32'],
+    [34, 'credentialAtomicQueryV4OnChain']
+  ] as [number, string][]) {
+    it.runIf(haveV4OnChain)(`generates and verifies a ${expectedCircuit} proof`, async () => {
+      const cred = await idWallet.issueCredential(issuerDID, claimRequest(), merklizeOpts);
+      await credWallet.save(cred);
+
+      // a proof that the user is not in the GIST yet, as for any genesis identity
+      const userId = DID.idFromDID(userDID).bigInt();
+      const siblings = Array.from(
+        { length: gistDepth },
+        (_, i) => BLS12381.modulus - BigInt(i + 1)
+      );
+      const gistRoot = await rootFromProof(
+        new Proof({
+          siblings: siblings.map((s) => Hash.fromBigInt(s, MT_BLS12381)),
+          nodeAux: undefined,
+          existence: false
+        }),
+        poseidonForCurve(BLS12381).hash([userId]),
+        0n,
+        MT_BLS12381
+      );
+      const service = new ProofService(
+        idWallet,
+        credWallet,
+        new FSCircuitStorage({ dirname: TESTDATA }),
+        {
+          ...V4_STATE_STORAGE,
+          getGISTProof: async () => ({
+            ...(await V4_STATE_STORAGE.getGISTProof(userId)),
+            root: gistRoot.bigInt(),
+            siblings
+          })
+        },
+        merklizeOpts
+      );
+
+      const res = await service.generateProof(
+        {
+          id: 1,
+          circuitId: CircuitId.AtomicQueryV4OnChain,
+          query: {
+            allowedIssuers: ['*'],
+            type: 'KYCAgeCredential',
+            context: NON_MERKLIZED_CONTEXT,
+            credentialSubject: { documentType: { $eq: 99 } }
+          }
+        },
+        userDID,
+        { credential: cred, skipRevocation: false, challenge: 12345n }
+      );
+      expect(res.circuitId).toBe(expectedCircuit);
+      expect(await service.verifyProof(res, res.circuitId as CircuitId)).toBe(true);
+
+      const signals = new AtomicQueryV3OnChainPubSignals({ curve: BLS12381 }).pubSignalsUnmarshal(
+        byteEncoder.encode(JSON.stringify(res.pub_signals))
+      );
+      expect(signals.userID.bigInt()).toBe(userId);
+      expect(signals.issuerID.string()).toBe(DID.idFromDID(issuerDID).string());
+      expect(signals.gistRoot.bigInt()).toBe(gistRoot.bigInt());
+      expect(signals.challenge).toBe(12345n);
+      expect(signals.isBJJAuthEnabled).toBe(1);
+
+      const tampered = [...res.pub_signals];
+      tampered[8] = '1';
+      expect(
+        await service.verifyProof(
+          { proof: res.proof, pub_signals: tampered },
+          res.circuitId as CircuitId
+        )
+      ).toBe(false);
     });
   }
 
