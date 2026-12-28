@@ -2,12 +2,25 @@ import { describe, expect, it, vi } from 'vitest';
 import { Hash } from '@iden3/js-merkletree';
 import { readFileSync } from 'fs';
 import path from 'path';
-import { AuthV2PubSignals, AuthV3PubSignals, BLS12381, BN254, CircuitId } from '../../src';
+import {
+  AtomicQueryV3OnChainPubSignals,
+  AuthV2PubSignals,
+  AuthV3PubSignals,
+  BLS12381,
+  BN254,
+  CircuitId
+} from '../../src';
 import { byteEncoder } from '../../src/utils';
 import { getUnmarshallerForCircuitId } from '../../src/circuits/validator';
 
 const authV4PublicFixture: string[] = JSON.parse(
   readFileSync(path.join(__dirname, 'testdata/v4/authV4/public.json'), 'utf8')
+);
+const onChainPublicFixture: string[] = JSON.parse(
+  readFileSync(
+    path.join(__dirname, 'testdata/v4/credentialAtomicQueryV4OnChain-16-16-64-16-32/public.json'),
+    'utf8'
+  )
 );
 const userIdStr = authV4PublicFixture[0];
 const ABOVE_BN254 = (BLS12381.modulus - 1n).toString();
@@ -37,6 +50,21 @@ describe('public signals unmarshallers and the curve', () => {
       enc(authV4PublicFixture)
     );
     expect(s.challenge).toBe(12345n);
+  });
+
+  it('AtomicQueryV3OnChainPubSignals parses states on the curve it is given', () => {
+    // the issuer state of this reference proof is above the BN254 modulus
+    const signals = enc(onChainPublicFixture);
+    expect(BigInt(onChainPublicFixture[2])).toBeGreaterThan(BN254.modulus);
+
+    const s = new AtomicQueryV3OnChainPubSignals({ curve: BLS12381 }).pubSignalsUnmarshal(signals);
+    expect(s.issuerState.bigInt().toString()).toBe(onChainPublicFixture[2]);
+    expect(s.gistRoot.bigInt().toString()).toBe(onChainPublicFixture[9]);
+    expect(s.issuerClaimNonRevState.bigInt().toString()).toBe(onChainPublicFixture[11]);
+
+    expect(() => new AtomicQueryV3OnChainPubSignals().pubSignalsUnmarshal(signals)).toThrow(
+      /finite field/
+    );
   });
 
   it('getUnmarshallerForCircuitId carries the circuit curve to Hash.fromString', () => {
