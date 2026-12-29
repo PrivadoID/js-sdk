@@ -3,7 +3,7 @@ import { AbstractPrivateKeyStore, KmsKeyId, KmsKeyType } from '../store';
 import * as providerHelpers from '../provider-helpers';
 import { base64UrlToBytes, bytesToHex } from '../../utils';
 import { secp256k1 } from '@noble/curves/secp256k1.js';
-import { sha256 } from '@iden3/js-crypto';
+import { sha256 } from '@noble/hashes/sha2.js';
 import { ES256KSigner, hexToBytes } from 'did-jwt';
 
 /**

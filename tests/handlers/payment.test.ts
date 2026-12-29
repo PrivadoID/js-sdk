@@ -70,7 +70,7 @@ import {
 } from '@solana/web3.js';
 import bs58 from 'bs58';
 import { deserialize, serialize } from 'borsh';
-import { sha256 } from '@iden3/js-crypto';
+import { sha256 } from '@noble/hashes/sha2.js';
 import { TOKEN_PROGRAM_ID, getOrCreateAssociatedTokenAccount } from '@solana/spl-token';
 
 describe('payment-request handler', () => {

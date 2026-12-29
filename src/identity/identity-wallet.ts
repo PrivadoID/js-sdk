@@ -20,7 +20,8 @@ import {
   NetworkId,
   SchemaHash
 } from '@iden3/js-iden3-core';
-import { sha256, Hex, getRandomBytes } from '@iden3/js-crypto';
+import { Hex, getRandomBytes } from '@iden3/js-crypto';
+import { sha256 } from '@noble/hashes/sha2.js';
 import { Hash, hashElems, ZERO_HASH } from '@iden3/js-merkletree';
 import { generateProfileDID, subjectPositionIndex } from './common';
 import * as uuid from 'uuid';
