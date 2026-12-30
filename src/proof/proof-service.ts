@@ -9,6 +9,7 @@ import {
   AuthV2PubSignals,
   AuthV3PubSignals,
   CircuitId,
+  getCurveForCircuitId,
   Operators,
   Query,
   TreeState,
@@ -290,6 +291,19 @@ export class ProofService implements IProofService {
 
     const { nonce: authProfileNonce, genesisDID: genesisDid } =
       await this._identityWallet.getGenesisDIDMetadata(identifier);
+
+    // Must run before the auth branch below so that authV4 is covered too. The trees belong to the
+    // genesis identity: a profile DID has none of its own. Curves are compared by name because
+    // bundlers hold a private copy of the Curve class per entry point.
+    const circuitCurve = getCurveForCircuitId(proofReq.circuitId);
+    const identityCurve = (await this._identityWallet.getDIDTreeModel(genesisDid)).claimsTree.curve;
+    if (circuitCurve.name !== identityCurve.name) {
+      throw new Error(
+        `circuit ${proofReq.circuitId} is ${
+          circuitCurve.name
+        }, identity ${genesisDid.string()} is ${identityCurve.name}`
+      );
+    }
 
     const query = proofReq.query;
     if (!query) {
@@ -648,7 +662,9 @@ export class ProofService implements IProofService {
     if (
       circuitId !== CircuitId.AuthV2 &&
       circuitId !== CircuitId.AuthV3 &&
-      circuitId !== CircuitId.AuthV3_8_32
+      circuitId !== CircuitId.AuthV3_8_32 &&
+      circuitId !== CircuitId.AuthV4 &&
+      circuitId !== CircuitId.AuthV4_8_32
     ) {
       throw new Error('CircuitId is not supported');
     }
@@ -699,22 +715,24 @@ export class ProofService implements IProofService {
     if (
       circuitId !== CircuitId.AuthV2 &&
       circuitId !== CircuitId.AuthV3 &&
-      circuitId !== CircuitId.AuthV3_8_32
+      circuitId !== CircuitId.AuthV3_8_32 &&
+      circuitId !== CircuitId.AuthV4 &&
+      circuitId !== CircuitId.AuthV4_8_32
     ) {
       throw new Error(`CircuitId is not supported ${circuitId}`);
     }
 
     let gistRoot, userId;
     if (circuitId === CircuitId.AuthV2) {
-      const authV2PubSignals = new AuthV2PubSignals().pubSignalsUnmarshal(
-        byteEncoder.encode(JSON.stringify(pubSignals))
-      );
+      const authV2PubSignals = new AuthV2PubSignals({
+        curve: getCurveForCircuitId(circuitId)
+      }).pubSignalsUnmarshal(byteEncoder.encode(JSON.stringify(pubSignals)));
       gistRoot = authV2PubSignals.GISTRoot.bigInt();
       userId = authV2PubSignals.userID.bigInt();
     } else {
-      const authV3PubSignals = new AuthV3PubSignals().pubSignalsUnmarshal(
-        byteEncoder.encode(JSON.stringify(pubSignals))
-      );
+      const authV3PubSignals = new AuthV3PubSignals({
+        curve: getCurveForCircuitId(circuitId)
+      }).pubSignalsUnmarshal(byteEncoder.encode(JSON.stringify(pubSignals)));
       gistRoot = authV3PubSignals.GISTRoot.bigInt();
       userId = authV3PubSignals.userID.bigInt();
     }

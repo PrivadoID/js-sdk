@@ -6,6 +6,7 @@ import { AuthV3PubSignals } from './auth-v3';
 import { IUnmarshallerPubSignals } from './common';
 import { Operators, QueryOperators } from './comparer';
 import { CircuitId } from './models';
+import { type Curve, getCurveForCircuitId } from './curves';
 
 const allOperations = Object.values(QueryOperators);
 const v2Operations = [
@@ -53,6 +54,7 @@ export type CircuitValidatorItem = {
     mtLevel?: number;
     mtLevelClaim?: number;
     mtLevelOnChain?: number;
+    curve?: Curve;
   }) => IUnmarshallerPubSignals;
   mtLevel?: number;
   mtLevelClaim?: number;
@@ -85,7 +87,15 @@ export const circuitValidator: {
     mtLevel: 8,
     mtLevelClaim: 32
   },
+  [CircuitId.AuthV4]: { ...noQueriesValidation, unmarshaller: AuthV2PubSignals },
+  [CircuitId.AuthV4_8_32]: {
+    ...noQueriesValidation,
+    unmarshaller: AuthV2PubSignals,
+    mtLevel: 8,
+    mtLevelClaim: 32
+  },
   [CircuitId.StateTransition]: noQueriesValidation,
+  [CircuitId.StateTransitionV4]: noQueriesValidation,
   [CircuitId.LinkedMultiQuery10]: {
     validation: { maxQueriesCount: 10, supportedOperations: allOperations }
   },
@@ -123,6 +133,35 @@ export const circuitValidator: {
         queryCount: 5,
         targetCircuitId: (CircuitId.LinkedMultiQueryStable + '5') as CircuitId
       }
+    ]
+  },
+  [CircuitId.AtomicQueryV4]: {
+    ...credentialAtomicQueryV3Validation,
+    subVersions: [
+      {
+        mtLevel: 16,
+        mtLevelClaim: 16,
+        targetCircuitId: (CircuitId.AtomicQueryV4 + '-16-16-64') as CircuitId
+      }
+    ]
+  },
+  [CircuitId.AtomicQueryV4OnChain]: {
+    ...credentialAtomicQueryV3Validation,
+    subVersions: [
+      {
+        mtLevel: 16,
+        mtLevelClaim: 16,
+        mtLevelOnChain: 32,
+        targetCircuitId: (CircuitId.AtomicQueryV4OnChain + '-16-16-64-16-32') as CircuitId
+      }
+    ],
+    unmarshaller: AtomicQueryV3OnChainPubSignals
+  },
+  [CircuitId.LinkedMultiQueryV2]: {
+    validation: { maxQueriesCount: 10, supportedOperations: allOperations },
+    subVersions: [
+      { queryCount: 3, targetCircuitId: 'linkedMultiQuery3V2' as CircuitId },
+      { queryCount: 5, targetCircuitId: 'linkedMultiQuery5V2' as CircuitId }
     ]
   }
 };
@@ -176,8 +215,9 @@ export const getUnmarshallerForCircuitId = (
         mtLevel?: number;
         mtLevelClaim?: number;
         mtLevelOnChain?: number;
+        curve?: Curve;
       }) => IUnmarshallerPubSignals;
-      opts?: { mtLevel?: number; mtLevelClaim?: number; mtLevelOnChain?: number };
+      opts: { mtLevel?: number; mtLevelClaim?: number; mtLevelOnChain?: number; curve: Curve };
     }
   | undefined => {
   for (const key of Object.keys(circuitValidator)) {
@@ -186,16 +226,12 @@ export const getUnmarshallerForCircuitId = (
     if (circuitId === circuitIdToFind && circuitValidator[circuitId].unmarshaller) {
       return {
         unmarshaller: circuitValidator[circuitId].unmarshaller,
-        opts:
-          circuitValidator[circuitId].mtLevel ||
-          circuitValidator[circuitId].mtLevelClaim ||
-          circuitValidator[circuitId].mtLevelOnChain
-            ? {
-                mtLevel: circuitValidator[circuitId].mtLevel,
-                mtLevelClaim: circuitValidator[circuitId].mtLevelClaim,
-                mtLevelOnChain: circuitValidator[circuitId].mtLevelOnChain
-              }
-            : undefined
+        opts: {
+          mtLevel: circuitValidator[circuitId].mtLevel,
+          mtLevelClaim: circuitValidator[circuitId].mtLevelClaim,
+          mtLevelOnChain: circuitValidator[circuitId].mtLevelOnChain,
+          curve: getCurveForCircuitId(circuitIdToFind)
+        }
       };
     }
 
@@ -207,14 +243,12 @@ export const getUnmarshallerForCircuitId = (
       if (subVersion && circuitValidator[circuitId].unmarshaller) {
         return {
           unmarshaller: circuitValidator[circuitId].unmarshaller,
-          opts:
-            subVersion.mtLevel || subVersion.mtLevelClaim || subVersion.mtLevelOnChain
-              ? {
-                  mtLevel: subVersion.mtLevel,
-                  mtLevelClaim: subVersion.mtLevelClaim,
-                  mtLevelOnChain: subVersion.mtLevelOnChain
-                }
-              : undefined
+          opts: {
+            mtLevel: subVersion.mtLevel,
+            mtLevelClaim: subVersion.mtLevelClaim,
+            mtLevelOnChain: subVersion.mtLevelOnChain,
+            curve: getCurveForCircuitId(circuitIdToFind)
+          }
         };
       }
     }

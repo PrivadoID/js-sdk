@@ -1,5 +1,4 @@
 import { Id, Claim } from '@iden3/js-iden3-core';
-import { Signature } from '@iden3/js-crypto';
 import { Query, ValueProof, CircuitError, TreeState, GISTProof, ClaimWithMTPProof } from './models';
 import { Hash, Proof } from '@iden3/js-merkletree';
 import {
@@ -13,6 +12,7 @@ import {
   prepareSiblingsStr
 } from './common';
 import { byteDecoder, byteEncoder } from '../utils';
+import { JUBJUB_BN254, type JubjubSignature } from '../kms/key-providers/jubjub-curves';
 
 /**
  * AtomicQueryMTPV2OnChainInputs ZK private inputs for credentialAtomicQueryMTPV2OnChain.circom
@@ -40,7 +40,7 @@ export class AtomicQueryMTPV2OnChainInputs extends BaseConfig {
 
   gistProof!: GISTProof;
 
-  signature!: Signature;
+  signature!: JubjubSignature;
   challenge!: bigint;
 
   // query
@@ -84,6 +84,12 @@ export class AtomicQueryMTPV2OnChainInputs extends BaseConfig {
     }
 
     const valueProof = this.query.valueProof ?? new ValueProof();
+    // BN254 only: this circuit is out of scope for BLS12-381. Read the parts through
+    // the adapter so the signature type can stay curve neutral; never select a curve.
+    const [challengeSignatureR8x, challengeSignatureR8y, challengeSignatureS] = JUBJUB_BN254.r8s(
+      this.signature
+    );
+
     const s: Partial<atomicQueryMTPV2OnChainCircuitInputs> = {
       requestID: this.requestID.toString(),
       userGenesisID: this.id.bigInt().toString(),
@@ -118,9 +124,9 @@ export class AtomicQueryMTPV2OnChainInputs extends BaseConfig {
       authClaimNonRevMtp:
         this.authClaimNonRevMtp && prepareSiblingsStr(this.authClaimNonRevMtp, this.getMTLevel()),
       challenge: this.challenge.toString(),
-      challengeSignatureR8x: this.signature.R8[0].toString(),
-      challengeSignatureR8y: this.signature.R8[1].toString(),
-      challengeSignatureS: this.signature.S.toString(),
+      challengeSignatureR8x: challengeSignatureR8x.toString(),
+      challengeSignatureR8y: challengeSignatureR8y.toString(),
+      challengeSignatureS: challengeSignatureS.toString(),
       userClaimsTreeRoot: this.treeState.claimsRoot?.string(),
       userRevTreeRoot: this.treeState.revocationRoot?.string(),
       userRootsTreeRoot: this.treeState.rootOfRoots?.string(),

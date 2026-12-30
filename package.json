@@ -1,6 +1,6 @@
 {
   "name": "@0xpolygonid/js-sdk",
-  "version": "1.47.1",
+  "version": "1.48.0",
   "description": "SDK to work with Polygon ID",
   "source": "./src/index.ts",
   "exports": {
@@ -44,6 +44,11 @@
   "devDependencies": {
     "@cspell/eslint-plugin": "8.19.4",
     "@iden3/eslint-config": "https://github.com/iden3/eslint-config",
+    "@iden3/js-crypto": "file:../../iden3/js-crypto",
+    "@iden3/js-iden3-core": "file:../../iden3/js-iden3-core",
+    "@iden3/js-jsonld-merklization": "file:../../iden3/js-jsonld-merklization",
+    "@iden3/js-jwz": "file:../../iden3/js-jwz",
+    "@iden3/js-merkletree": "file:../../iden3/js-merkletree",
     "@solana/spl-token": "0.1.8",
     "@typechain/ethers-v6": "0.5.1",
     "@types/jsonld": "1.5.15",
@@ -57,22 +62,23 @@
     "ts-node": "10.9.2",
     "tsup": "8.5.0",
     "typescript": "5.9.2",
-    "vitest": "4.0.15"
+    "vitest": "5.1.2"
   },
   "peerDependencies": {
-    "@iden3/js-crypto": "1.3.2",
-    "@iden3/js-iden3-core": "1.8.0",
-    "@iden3/js-jsonld-merklization": "1.7.2",
-    "@iden3/js-jwz": "1.12.2",
-    "@iden3/js-merkletree": "1.5.1",
-    "ffjavascript": "0.3.1",
+    "@iden3/js-crypto": "1.4.0",
+    "@iden3/js-iden3-core": "1.9.0",
+    "@iden3/js-jsonld-merklization": "1.8.0",
+    "@iden3/js-jwz": "1.15.0",
+    "@iden3/js-merkletree": "1.6.0",
+    "ffjavascript": "0.4.0",
     "rfc4648": "1.5.4",
-    "snarkjs": "0.7.5"
+    "snarkjs": "0.8.1"
   },
   "dependencies": {
     "@iden3/onchain-non-merklized-issuer-base-abi": "0.0.3",
     "@iden3/universal-verifier-v2-abi": "2.0.2",
-    "@noble/curves": "1.9.2",
+    "@noble/curves": "2.2.0",
+    "@noble/hashes": "2.2.0",
     "@solana/web3.js": "1.98.4",
     "ajv": "8.17.1",
     "ajv-formats": "3.0.1",
@@ -80,13 +86,13 @@
     "canonicalize": "^2.1.0",
     "did-jwt": "8.0.18",
     "did-resolver": "4.1.0",
-    "ethers": "6.15.0",
-    "idb-keyval": "6.2.2",
+    "ethers": "6.18.0",
+    "idb-keyval": "6.2.5",
     "jose": "^6.1.0",
     "jsonld": "8.3.3",
     "pubsub-js": "1.9.5",
     "quick-lru": "7.0.1",
-    "uuid": "13.0.0"
+    "uuid": "14.0.3"
   },
   "browserslist": {
     "production": [

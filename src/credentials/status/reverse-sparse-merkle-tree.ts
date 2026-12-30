@@ -1,7 +1,8 @@
-import { buildDIDType, BytesHelper, DID, Id } from '@iden3/js-iden3-core';
+import { buildDIDType, BytesHelper, DID } from '@iden3/js-iden3-core';
 
 import { Hash, Proof, NodeAux, ZERO_HASH, testBit } from '@iden3/js-merkletree';
 import { IStateStorage } from '../../storage';
+import { BN254, coreCurveFor, type Curve } from '../../circuits/curves';
 import { CredentialStatusResolver, CredentialStatusResolveOptions } from './resolver';
 import { CredentialStatus, RevocationStatus, State } from '../../verifiable';
 import { CredentialStatusType } from '../../verifiable/constants';
@@ -360,7 +361,12 @@ export function isIssuerGenesis(issuer: string, state: string): boolean {
  * @param {Uint8Array} type
  * @returns boolean - returns if id is genesis
  */
-export function isGenesisStateId(id: bigint, state: bigint, type: Uint8Array): boolean {
-  const idFromState = Id.idGenesisFromIdenState(type, state);
+export function isGenesisStateId(
+  id: bigint,
+  state: bigint,
+  type: Uint8Array,
+  curve: Curve = BN254
+): boolean {
+  const idFromState = coreCurveFor(curve).idGenesisFromIdenState(type, state);
   return id.toString() === idFromState.bigInt().toString();
 }

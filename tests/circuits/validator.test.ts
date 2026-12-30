@@ -15,6 +15,7 @@ describe('validator', () => {
       'authV3',
       'authV3-8-32',
       'stateTransition',
+      'stateTransitionV4',
       'linkedMultiQuery10-beta.1',
       'credentialAtomicQueryV3',
       'credentialAtomicQueryV3-16-16-64',
@@ -22,7 +23,16 @@ describe('validator', () => {
       'credentialAtomicQueryV3OnChain-16-16-64-16-32',
       'linkedMultiQuery3',
       'linkedMultiQuery5',
-      'linkedMultiQuery'
+      'linkedMultiQuery',
+      'authV4',
+      'authV4-8-32',
+      'credentialAtomicQueryV4',
+      'credentialAtomicQueryV4-16-16-64',
+      'credentialAtomicQueryV4OnChain',
+      'credentialAtomicQueryV4OnChain-16-16-64-16-32',
+      'linkedMultiQuery3V2',
+      'linkedMultiQuery5V2',
+      'linkedMultiQueryV2'
     ];
     const testCases = [
       {

@@ -1,7 +1,7 @@
 import { DID } from '@iden3/js-iden3-core';
 import { W3CCredential } from '../verifiable';
-import { PublicKey } from '@iden3/js-crypto';
-import { KmsKeyId, KmsKeyType, keyPath } from '../kms';
+import { BN254, type Curve } from '../circuits/curves';
+import { jubjubKeyApiForCurve, KmsKeyId, keyPath } from '../kms';
 
 /**
  * Retrieves the user DID from a given credential.
@@ -23,14 +23,32 @@ export const getUserDIDFromCredential = (issuerDID: DID, credential: W3CCredenti
   return DID.parse(credential.credentialSubject.id);
 };
 
-export const getKMSIdByAuthCredential = (credential: W3CCredential): KmsKeyId => {
+/**
+ * Resolves the KMS key an Auth BJJ Credential was issued for.
+ *
+ * Both the key type and the compressed-point hex that make up the key path are
+ * curve specific, and an Auth BJJ Credential carries nothing that tells the two
+ * curves apart: same `AuthBJJCredential` type, same schema, and the coordinate
+ * ranges of the two scalar fields overlap, so the point itself cannot be used to
+ * guess. The curve therefore has to be supplied; it defaults to BN254, which is
+ * what every credential issued before BLS12-381 support is.
+ *
+ * @param credential - the Auth BJJ Credential
+ * @param {Curve} [curve] - curve the credential's key lives on, BN254 by default
+ * @returns the KMS key id
+ */
+export const getKMSIdByAuthCredential = (
+  credential: W3CCredential,
+  curve: Curve = BN254
+): KmsKeyId => {
   if (!credential.type.includes('AuthBJJCredential')) {
     throw new Error("can't sign with not AuthBJJCredential credential");
   }
   const x = credential.credentialSubject['x'] as string;
   const y = credential.credentialSubject['y'] as string;
 
-  const pb: PublicKey = new PublicKey([BigInt(x), BigInt(y)]);
-  const kp = keyPath(KmsKeyType.BabyJubJub, pb.hex());
-  return { type: KmsKeyType.BabyJubJub, id: kp };
+  const keyApi = jubjubKeyApiForCurve(curve);
+  const pb = keyApi.publicKeyFromXY(BigInt(x), BigInt(y));
+  const kp = keyPath(keyApi.keyType, pb.hex());
+  return { type: keyApi.keyType, id: kp };
 };

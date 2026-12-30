@@ -12,7 +12,11 @@ import {
   AuthV2PubSignals,
   LinkedMultiQueryPubSignals,
   BaseConfig,
-  Operators
+  Operators,
+  getCurveForCircuitId,
+  BLS12381,
+  BN254,
+  Curve
 } from '../../circuits';
 import {
   checkQueryRequest,
@@ -310,8 +314,9 @@ export class PubSignalsVerifier {
 
     switch (query.proofType) {
       case ProofType.BJJSignature:
+      case ProofType.JJSignature:
         if (proofType !== 1) {
-          throw new Error('wrong proof type for BJJSignature');
+          throw new Error(`wrong proof type for ${query.proofType}`);
         }
         break;
       case ProofType.Iden3SparseMerkleTreeProof:
@@ -377,11 +382,14 @@ export class PubSignalsVerifier {
   private credentialAtomicQueryV3BetaVerify = async (
     ctx: VerifyContext & { circuitId?: CircuitId },
     mtLevel?: number,
-    mtLevelClaim?: number
+    mtLevelClaim?: number,
+    curve?: Curve
   ): Promise<BaseConfig> => {
-    const v3PubSignals = new AtomicQueryV3PubSignals({ mtLevel, mtLevelClaim }).pubSignalsUnmarshal(
-      byteEncoder.encode(JSON.stringify(ctx.pubSignals))
-    );
+    const v3PubSignals = new AtomicQueryV3PubSignals({
+      mtLevel,
+      mtLevelClaim,
+      curve: curve ?? (ctx.circuitId ? getCurveForCircuitId(ctx.circuitId) : undefined)
+    }).pubSignalsUnmarshal(byteEncoder.encode(JSON.stringify(ctx.pubSignals)));
 
     return await this.performQueryVerificationV3(ctx, {
       v3PubSignals,
@@ -397,13 +405,29 @@ export class PubSignalsVerifier {
     ctx: VerifyContext
   ): Promise<BaseConfig> => this.credentialAtomicQueryV3BetaVerify(ctx, 16, 16);
 
-  private authV2Verify = async ({
-    sender,
-    challenge,
-    pubSignals,
-    opts
-  }: VerifyContext): Promise<BaseConfig> => {
-    let authV2PubSignals = new AuthV2PubSignals();
+  private credentialAtomicQueryV4Verify = async (ctx: VerifyContext): Promise<BaseConfig> =>
+    this.credentialAtomicQueryV3BetaVerify(ctx, undefined, undefined, BLS12381);
+
+  private credentialAtomicQueryV4_16_16_64Verify = async (
+    ctx: VerifyContext
+  ): Promise<BaseConfig> => this.credentialAtomicQueryV3BetaVerify(ctx, 16, 16, BLS12381);
+
+  private authV2Verify = async (
+    ctx: VerifyContext & { circuitId?: CircuitId }
+  ): Promise<BaseConfig> =>
+    this.verifyAuth(ctx, ctx.circuitId ? getCurveForCircuitId(ctx.circuitId) : undefined);
+
+  private authV4Verify = async (ctx: VerifyContext): Promise<BaseConfig> =>
+    this.verifyAuth(ctx, BLS12381);
+
+  private authV4_8_32Verify = async (ctx: VerifyContext): Promise<BaseConfig> =>
+    this.verifyAuth(ctx, BLS12381);
+
+  private verifyAuth = async (
+    { sender, challenge, pubSignals, opts }: VerifyContext,
+    curve?: Curve
+  ): Promise<BaseConfig> => {
+    let authV2PubSignals = new AuthV2PubSignals({ curve });
     authV2PubSignals = authV2PubSignals.pubSignalsUnmarshal(
       byteEncoder.encode(JSON.stringify(pubSignals))
     );
@@ -432,7 +456,8 @@ export class PubSignalsVerifier {
 
   private linkedMultiQueryNVerify = async (
     { query, verifiablePresentation, pubSignals }: VerifyContext,
-    queryCount: number
+    queryCount: number,
+    curve: Curve = BN254
   ): Promise<BaseConfig> => {
     let multiQueryPubSignals = new LinkedMultiQueryPubSignals(queryCount);
 
@@ -471,6 +496,7 @@ export class PubSignalsVerifier {
       const values = queryMeta?.values ?? [];
       const valArrSize = values.length;
 
+      // the query hash must be computed in the field the circuit was compiled over
       const queryHash = calculateQueryHashV3(
         values,
         schemaHash,
@@ -481,7 +507,8 @@ export class PubSignalsVerifier {
         merklized,
         0,
         0,
-        0
+        0,
+        curve
       );
       request.push({ queryHash, queryMeta });
     }
@@ -531,6 +558,15 @@ export class PubSignalsVerifier {
 
   private linkedMultiQuery3Verify = async (ctx: VerifyContext): Promise<BaseConfig> =>
     this.linkedMultiQueryNVerify(ctx, 3);
+
+  private linkedMultiQueryV2Verify = async (ctx: VerifyContext): Promise<BaseConfig> =>
+    this.linkedMultiQueryNVerify(ctx, 10, BLS12381);
+
+  private linkedMultiQuery5V2Verify = async (ctx: VerifyContext): Promise<BaseConfig> =>
+    this.linkedMultiQueryNVerify(ctx, 5, BLS12381);
+
+  private linkedMultiQuery3V2Verify = async (ctx: VerifyContext): Promise<BaseConfig> =>
+    this.linkedMultiQueryNVerify(ctx, 3, BLS12381);
 
   private verifyIdOwnership = (
     sender: string,

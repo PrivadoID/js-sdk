@@ -1,5 +1,4 @@
 import { Id, Claim } from '@iden3/js-iden3-core';
-import { Signature } from '@iden3/js-crypto';
 import { Query, ValueProof, CircuitError, ClaimWithSigProof, TreeState, GISTProof } from './models';
 import { Hash, Proof } from '@iden3/js-merkletree';
 import {
@@ -13,6 +12,7 @@ import {
   StatesInfo
 } from './common';
 import { byteDecoder, byteEncoder } from '../utils';
+import { JUBJUB_BN254, type JubjubSignature } from '../kms/key-providers/jubjub-curves';
 
 /**
  * AtomicQuerySigV2OnChainInputs ZK private inputs for credentialAtomicQuerySig.circom
@@ -40,7 +40,7 @@ export class AtomicQuerySigV2OnChainInputs extends BaseConfig {
 
   gistProof!: GISTProof;
 
-  signature!: Signature;
+  signature!: JubjubSignature;
   challenge!: bigint;
 
   // query
@@ -117,6 +117,14 @@ export class AtomicQuerySigV2OnChainInputs extends BaseConfig {
       ? this.claim.signatureProof?.issuerAuthNonRevProof.treeState
       : this.claim.nonRevProof?.treeState;
 
+    // BN254 only: this circuit is out of scope for BLS12-381. Read the parts through
+    // the adapter so the signature type can stay curve neutral; never select a curve.
+    const issuerClaimSignature =
+      this.claim.signatureProof && JUBJUB_BN254.r8s(this.claim.signatureProof.signature);
+    const [challengeSignatureR8x, challengeSignatureR8y, challengeSignatureS] = JUBJUB_BN254.r8s(
+      this.signature
+    );
+
     const s: Partial<AtomicQuerySigV2OnChainCircuitInputs> = {
       requestID: this.requestID.toString(),
       userGenesisID: this.id.bigInt().toString(),
@@ -132,10 +140,9 @@ export class AtomicQuerySigV2OnChainInputs extends BaseConfig {
         this.claim.nonRevProof?.proof &&
         prepareSiblingsStr(this.claim.nonRevProof.proof, this.getMTLevel()),
 
-      issuerClaimSignatureR8x:
-        this.claim.signatureProof && this.claim.signatureProof.signature.R8[0].toString(),
-      issuerClaimSignatureR8y: this.claim.signatureProof?.signature.R8[1].toString(),
-      issuerClaimSignatureS: this.claim.signatureProof?.signature.S.toString(),
+      issuerClaimSignatureR8x: this.claim.signatureProof && issuerClaimSignature?.[0].toString(),
+      issuerClaimSignatureR8y: issuerClaimSignature?.[1].toString(),
+      issuerClaimSignatureS: issuerClaimSignature?.[2].toString(),
       issuerAuthClaim: this.claim.signatureProof?.issuerAuthClaim?.marshalJson(),
       issuerAuthClaimMtp:
         this.claim.signatureProof?.issuerAuthIncProof?.proof &&
@@ -171,9 +178,9 @@ export class AtomicQuerySigV2OnChainInputs extends BaseConfig {
       authClaimNonRevMtp:
         this.authClaimNonRevMtp && prepareSiblingsStr(this.authClaimNonRevMtp, this.getMTLevel()),
       challenge: this.challenge?.toString(),
-      challengeSignatureR8x: this.signature.R8[0].toString(),
-      challengeSignatureR8y: this.signature.R8[1].toString(),
-      challengeSignatureS: this.signature.S.toString(),
+      challengeSignatureR8x: challengeSignatureR8x.toString(),
+      challengeSignatureR8y: challengeSignatureR8y.toString(),
+      challengeSignatureS: challengeSignatureS.toString(),
       userClaimsTreeRoot: this.treeState.claimsRoot?.string(),
       userRevTreeRoot: this.treeState.revocationRoot?.string(),
       userRootsTreeRoot: this.treeState.rootOfRoots?.string(),

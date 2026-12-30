@@ -1,5 +1,6 @@
 import { LocalStorageDB, Merkletree, str2Bytes } from '@iden3/js-merkletree';
-import { IdentityMerkleTreeMetaInformation, MerkleTreeType } from '../entities/mt';
+import { IdentityMerkleTreeMetaInformation, MerkleTreeType, curveFromName } from '../entities/mt';
+import { BN254, Curve } from '../../circuits/curves';
 import * as uuid from 'uuid';
 
 import { IMerkleTreeStorage } from '../interfaces/merkletree';
@@ -28,7 +29,8 @@ export class MerkleTreeLocalStorage implements IMerkleTreeStorage {
 
   /** creates a tree in the local storage */
   async createIdentityMerkleTrees(
-    identifier: string
+    identifier: string,
+    curve: Curve = BN254
   ): Promise<IdentityMerkleTreeMetaInformation[]> {
     if (!identifier) {
       identifier = `${uuid.v4()}`;
@@ -46,7 +48,7 @@ export class MerkleTreeLocalStorage implements IMerkleTreeStorage {
       if (identityMetaInfo.length > 0) {
         return identityMetaInfo;
       }
-      const treesMeta = createMerkleTreeMetaInfo(identifier);
+      const treesMeta = createMerkleTreeMetaInfo(identifier, curve);
       localStorage.setItem(
         MerkleTreeLocalStorage.storageKeyMeta,
         JSON.stringify([...metaInfo, ...treesMeta])
@@ -54,7 +56,7 @@ export class MerkleTreeLocalStorage implements IMerkleTreeStorage {
 
       return [...metaInfo, ...treesMeta];
     }
-    const treesMeta = createMerkleTreeMetaInfo(identifier);
+    const treesMeta = createMerkleTreeMetaInfo(identifier, curve);
     localStorage.setItem(MerkleTreeLocalStorage.storageKeyMeta, JSON.stringify(treesMeta));
     return treesMeta;
   }
@@ -81,7 +83,12 @@ export class MerkleTreeLocalStorage implements IMerkleTreeStorage {
     mtType: MerkleTreeType
   ): Promise<Merkletree> {
     const resultMeta = this.getMeta(identifier, mtType);
-    return new Merkletree(new LocalStorageDB(str2Bytes(resultMeta.treeId)), true, this._mtDepth);
+    return new Merkletree(
+      new LocalStorageDB(str2Bytes(resultMeta.treeId)),
+      true,
+      this._mtDepth,
+      curveFromName(resultMeta.curve)
+    );
   }
 
   private getMeta(identifier: string, mtType: MerkleTreeType) {
@@ -111,7 +118,8 @@ export class MerkleTreeLocalStorage implements IMerkleTreeStorage {
     const tree = new Merkletree(
       new LocalStorageDB(str2Bytes(resultMeta.treeId)),
       true,
-      this._mtDepth
+      this._mtDepth,
+      curveFromName(resultMeta.curve)
     );
 
     await tree.add(hindex, hvalue);

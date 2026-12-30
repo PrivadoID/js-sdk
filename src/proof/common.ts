@@ -22,7 +22,8 @@ import { Merklizer, Options, Path } from '@iden3/js-jsonld-merklization';
 import { byteEncoder } from '../utils';
 import { JsonDocumentObject, VerifiablePresentation, ZeroKnowledgeProofQuery } from '../iden3comm';
 import { Claim } from '@iden3/js-iden3-core';
-import { poseidon } from '@iden3/js-crypto';
+import { BN254, type Curve } from '../circuits/curves';
+import { poseidonForCurve } from '../kms';
 import { StateProof } from '../storage';
 
 export type PreparedCredential = {
@@ -41,11 +42,15 @@ export type PreparedAuthBJJCredential = {
  * converts verifiable RevocationStatus model to circuits structure
  *
  * @param {RevocationStatus} - credential.status of the verifiable credential
+ * @param {Curve} [curve] - curve the empty tree state is hashed over, BN254 by default
  * @returns {ClaimNonRevStatus}
  */
-export const toClaimNonRevStatus = (s?: RevocationStatus): ClaimNonRevStatus => {
+export const toClaimNonRevStatus = (
+  s?: RevocationStatus,
+  curve: Curve = BN254
+): ClaimNonRevStatus => {
   if (!s) {
-    const hash = poseidon.hash(new Array(3).fill(0n));
+    const hash = poseidonForCurve(curve).hash(new Array(3).fill(0n));
     return {
       proof: new Proof(),
       treeState: {
@@ -71,9 +76,10 @@ export const toClaimNonRevStatus = (s?: RevocationStatus): ClaimNonRevStatus => 
  * converts state info from smart contract to gist proof
  *
  * @param {StateProof} smtProof  - state proof from smart contract
+ * @param {Curve} [curve] - curve the state contract's tree hashes over, BN254 by default
  * @returns {GISTProof}
  */
-export const toGISTProof = (smtProof: StateProof): GISTProof => {
+export const toGISTProof = (smtProof: StateProof, curve: Curve = BN254): GISTProof => {
   let existence = false;
   let nodeAux: NodeAux | undefined;
 
@@ -82,17 +88,17 @@ export const toGISTProof = (smtProof: StateProof): GISTProof => {
   } else {
     if (smtProof.auxExistence) {
       nodeAux = {
-        key: Hash.fromBigInt(smtProof.auxIndex),
-        value: Hash.fromBigInt(smtProof.auxValue)
+        key: Hash.fromBigInt(smtProof.auxIndex, curve),
+        value: Hash.fromBigInt(smtProof.auxValue, curve)
       };
     }
   }
 
-  const allSiblings: Hash[] = smtProof.siblings.map((s) => Hash.fromBigInt(s));
+  const allSiblings: Hash[] = smtProof.siblings.map((s) => Hash.fromBigInt(s, curve));
 
   const proof = new Proof({ siblings: allSiblings, nodeAux: nodeAux, existence: existence });
 
-  const root = Hash.fromBigInt(smtProof.root);
+  const root = Hash.fromBigInt(smtProof.root, curve);
 
   return {
     root,
@@ -443,5 +449,11 @@ const transformExistsValue = (value: unknown): bigint[] => {
 };
 
 export const isAuthCircuit = (circuitId: CircuitId): boolean => {
-  return [CircuitId.AuthV2, CircuitId.AuthV3, CircuitId.AuthV3_8_32].includes(circuitId);
+  return [
+    CircuitId.AuthV2,
+    CircuitId.AuthV3,
+    CircuitId.AuthV3_8_32,
+    CircuitId.AuthV4,
+    CircuitId.AuthV4_8_32
+  ].includes(circuitId);
 };

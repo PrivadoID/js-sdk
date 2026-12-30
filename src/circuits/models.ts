@@ -1,4 +1,4 @@
-import { Signature } from '@iden3/js-crypto';
+import type { JubjubSignature } from '../kms/key-providers/jubjub-curves';
 import { Claim, Claim as CoreClaim, Id } from '@iden3/js-iden3-core';
 import { Hash, Proof } from '@iden3/js-merkletree';
 import { Operators, QueryOperators } from './comparer';
@@ -97,8 +97,14 @@ export enum CircuitId {
   AuthV3 = 'authV3',
   // AuthV3_8_32 is a type that must be used for authV3-8-32.circom
   AuthV3_8_32 = 'authV3-8-32',
+  // AuthV4 is a type that must be used for authV4.circom
+  AuthV4 = 'authV4',
+  // AuthV4_8_32 is a type that must be used for authV4-8-32.circom
+  AuthV4_8_32 = 'authV4-8-32',
   // StateTransition is a type that must be used for stateTransition.circom
   StateTransition = 'stateTransition',
+  // StateTransitionV4 is a type that must be used for stateTransitionV4.circom
+  StateTransitionV4 = 'stateTransitionV4',
   // AtomicQueryMTPV2 is a type for credentialAtomicQueryMTPV2.circom
   AtomicQueryMTPV2 = 'credentialAtomicQueryMTPV2',
   // AtomicQueryMTPV2OnChain is a type for credentialAtomicQueryMTPV2OnChain.circom
@@ -123,7 +129,16 @@ export enum CircuitId {
 
   AtomicQueryV3OnChainStable = 'credentialAtomicQueryV3OnChain',
 
-  LinkedMultiQueryStable = 'linkedMultiQuery'
+  LinkedMultiQueryStable = 'linkedMultiQuery',
+
+  // AtomicQueryV4 is a type for credentialAtomicQueryV4.circom
+  AtomicQueryV4 = 'credentialAtomicQueryV4',
+
+  // AtomicQueryV4OnChain is a type for credentialAtomicQueryV4OnChain.circom
+  AtomicQueryV4OnChain = 'credentialAtomicQueryV4OnChain',
+
+  // LinkedMultiQueryV2 is a type for linkedMultiQueryV2.circom
+  LinkedMultiQueryV2 = 'linkedMultiQueryV2'
 }
 
 /**
@@ -174,7 +189,7 @@ export interface ClaimWithMTPProof {
  * @interface   BJJSignatureProof
  */
 export interface BJJSignatureProof {
-  signature: Signature;
+  signature: JubjubSignature;
   issuerAuthClaim?: Claim;
   issuerAuthIncProof: MTProof;
   issuerAuthNonRevProof: MTProof;

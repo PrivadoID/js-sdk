@@ -7,6 +7,7 @@ import { TypedDataDomain, TypedDataField } from 'ethers';
  */
 export enum KmsKeyType {
   BabyJubJub = 'BJJ',
+  JubjubBls12381 = 'Jubjub-BLS12381',
   Secp256k1 = 'Secp256k1',
   Ed25519 = 'Ed25519',
   RsaOaep256 = 'RSA-OAEP-256',

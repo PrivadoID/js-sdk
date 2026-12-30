@@ -1,9 +1,10 @@
-import { Signature } from '@iden3/js-crypto';
 import { Id } from '@iden3/js-iden3-core';
 import { Hash, Proof } from '@iden3/js-merkletree';
 import { BaseConfig, getNodeAuxValue, prepareSiblingsStr } from './common';
 import { ClaimWithMTPProof, TreeState, CircuitError } from './models';
 import { byteDecoder, byteEncoder } from '../utils';
+import { jubjubKeyApiForCurve, type JubjubSignature } from '../kms/key-providers/jubjub-curves';
+import { BN254, type Curve } from './curves';
 
 /**
  * StateTransition circuit representation
@@ -23,7 +24,10 @@ export class StateTransitionInputs extends BaseConfig {
 
   authClaimNewStateIncProof!: Proof;
 
-  signature!: Signature;
+  signature!: JubjubSignature;
+
+  /** curve the auth key and the state transition signature live on, BN254 by default */
+  curve: Curve = BN254;
 
   /**
    * CircuitInputMarshal returns Circom private inputs for stateTransition.circom
@@ -43,6 +47,10 @@ export class StateTransitionInputs extends BaseConfig {
       throw new Error(CircuitError.EmptyAuthClaimNonRevProof);
     }
 
+    const [signatureR8x, signatureR8y, signatureS] = jubjubKeyApiForCurve(this.curve).r8s(
+      this.signature
+    );
+
     const s: Partial<StateTransitionInputsInternal> = {
       authClaim: this.authClaim?.claim?.marshalJson(),
       authClaimMtp: prepareSiblingsStr(this.authClaim.incProof.proof, this.getMTLevel()),
@@ -54,9 +62,9 @@ export class StateTransitionInputs extends BaseConfig {
       oldUserState: this.oldTreeState?.state?.bigInt().toString(),
       revTreeRoot: this.oldTreeState?.revocationRoot?.bigInt().toString(),
       rootsTreeRoot: this.oldTreeState?.rootOfRoots?.bigInt().toString(),
-      signatureR8x: this.signature.R8[0].toString(),
-      signatureR8y: this.signature.R8[1].toString(),
-      signatureS: this.signature.S.toString(),
+      signatureR8x: signatureR8x.toString(),
+      signatureR8y: signatureR8y.toString(),
+      signatureS: signatureS.toString(),
       newClaimsTreeRoot: this.newTreeState?.claimsRoot?.bigInt().toString(),
       newRootsTreeRoot: this.newTreeState?.rootOfRoots?.bigInt().toString(),
       newRevTreeRoot: this.newTreeState?.revocationRoot?.bigInt().toString()
@@ -107,6 +115,12 @@ interface StateTransitionInputsInternal {
  * @class StateTransitionPubSignals
  */
 export class StateTransitionPubSignals {
+  private readonly _curve: Curve;
+
+  constructor(opts?: { curve?: Curve }) {
+    this._curve = opts?.curve ?? BN254;
+  }
+
   userId!: Id;
   oldUserState!: Hash;
   newUserState!: Hash;
@@ -130,8 +144,9 @@ export class StateTransitionPubSignals {
       );
     }
     this.userId = Id.fromBigInt(BigInt(sVals[0]));
-    this.oldUserState = Hash.fromString(sVals[1]);
-    this.newUserState = Hash.fromString(sVals[2]);
+    // states are field elements: they are range checked against the circuit's own field
+    this.oldUserState = Hash.fromString(sVals[1], this._curve);
+    this.newUserState = Hash.fromString(sVals[2], this._curve);
     this.isOldStateGenesis = BigInt(sVals[3]) === BigInt(1);
 
     return this;

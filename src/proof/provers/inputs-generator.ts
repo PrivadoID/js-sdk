@@ -22,7 +22,10 @@ import {
   Operators,
   Query,
   TreeState,
+  BN254,
   circuitValidator,
+  type Curve,
+  getCurveForCircuitId,
   getOperatorNameByValue
 } from '../../circuits';
 import {
@@ -113,7 +116,10 @@ export class InputGenerator {
     return fn(ctx);
   }
 
-  async newCircuitClaimData(preparedCredential: PreparedCredential): Promise<CircuitClaim> {
+  async newCircuitClaimData(
+    preparedCredential: PreparedCredential,
+    curve: Curve = BN254
+  ): Promise<CircuitClaim> {
     const smtProof: Iden3SparseMerkleTreeProof | undefined =
       preparedCredential.credential.getIden3SparseMerkleTreeProof();
 
@@ -131,7 +137,7 @@ export class InputGenerator {
       };
     }
 
-    const sigProof = preparedCredential.credential.getBJJSignature2021Proof();
+    const sigProof = preparedCredential.credential.getSignatureProof();
 
     if (sigProof) {
       const issuerDID = sigProof.issuerData.id;
@@ -161,7 +167,7 @@ export class InputGenerator {
 
       const rs = await this._credentialWallet.getRevocationStatus(credentialStatus, opts);
 
-      const issuerAuthNonRevProof: MTProof = toClaimNonRevStatus(rs);
+      const issuerAuthNonRevProof: MTProof = toClaimNonRevStatus(rs, curve);
 
       circuitClaim.signatureProof = {
         signature: sigProof.signature,
@@ -212,8 +218,14 @@ export class InputGenerator {
     params,
     circuitQueries
   }: InputContext): Promise<GenerateInputsResult> => {
-    const circuitClaimData = await this.newCircuitClaimData(preparedCredential);
-    circuitClaimData.nonRevProof = toClaimNonRevStatus(preparedCredential.revStatus);
+    const circuitClaimData = await this.newCircuitClaimData(
+      preparedCredential,
+      getCurveForCircuitId(proofReq.circuitId)
+    );
+    circuitClaimData.nonRevProof = toClaimNonRevStatus(
+      preparedCredential.revStatus,
+      getCurveForCircuitId(proofReq.circuitId)
+    );
     const circuitInputs = new AtomicQueryMTPV2Inputs();
     circuitInputs.id = DID.idFromDID(identifier);
     circuitInputs.requestID = BigInt(proofReq.id);
@@ -258,14 +270,21 @@ export class InputGenerator {
 
     const authPrepared = await this.prepareAuthBJJCredential(genesisDID);
 
-    const signature = await this._identityWallet.signChallenge(challenge, authPrepared.credential);
+    const signature = await this._identityWallet.signChallenge(
+      challenge,
+      authPrepared.credential,
+      getCurveForCircuitId(proofReq.circuitId)
+    );
     const id = DID.idFromDID(genesisDID);
     const stateProof = await this._stateStorage.getGISTProof(id.bigInt());
 
     const gistProof = toGISTProof(stateProof);
 
     const authInputs = new AuthV3Inputs(); // works for both v3 and v2
-    if (proofReq.circuitId === CircuitId.AuthV3_8_32) {
+    if (
+      proofReq.circuitId === CircuitId.AuthV3_8_32 ||
+      proofReq.circuitId === CircuitId.AuthV4_8_32
+    ) {
       authInputs.mtLevel = 8;
       authInputs.mtLevelOnChain = 32;
     }
@@ -277,6 +296,7 @@ export class InputGenerator {
     authInputs.authClaimNonRevMtp = authPrepared.nonRevProof.proof;
     authInputs.treeState = authPrepared.incProof.treeState;
     authInputs.signature = signature;
+    authInputs.curve = getCurveForCircuitId(proofReq.circuitId);
     authInputs.challenge = challenge;
     authInputs.gistProof = gistProof;
     return {
@@ -291,16 +311,25 @@ export class InputGenerator {
     params,
     circuitQueries
   }: InputContext): Promise<GenerateInputsResult> => {
-    const circuitClaimData = await this.newCircuitClaimData(preparedCredential);
+    const circuitClaimData = await this.newCircuitClaimData(
+      preparedCredential,
+      getCurveForCircuitId(proofReq.circuitId)
+    );
 
     const authInfo = await this.prepareAuthBJJCredential(identifier);
 
-    const authClaimData = await this.newCircuitClaimData({
-      credential: authInfo.credential,
-      credentialCoreClaim: authInfo.coreClaim
-    });
+    const authClaimData = await this.newCircuitClaimData(
+      {
+        credential: authInfo.credential,
+        credentialCoreClaim: authInfo.coreClaim
+      },
+      getCurveForCircuitId(proofReq.circuitId)
+    );
 
-    circuitClaimData.nonRevProof = toClaimNonRevStatus(preparedCredential.revStatus);
+    circuitClaimData.nonRevProof = toClaimNonRevStatus(
+      preparedCredential.revStatus,
+      getCurveForCircuitId(proofReq.circuitId)
+    );
 
     const circuitInputs = new AtomicQueryMTPV2OnChainInputs();
     const id = DID.idFromDID(identifier);
@@ -329,7 +358,8 @@ export class InputGenerator {
     }
     const signature = await this._identityWallet.signChallenge(
       params.challenge,
-      authInfo.credential
+      authInfo.credential,
+      getCurveForCircuitId(proofReq.circuitId)
     );
 
     circuitInputs.signature = signature;
@@ -360,9 +390,15 @@ export class InputGenerator {
     params,
     circuitQueries
   }: InputContext): Promise<GenerateInputsResult> => {
-    const circuitClaimData = await this.newCircuitClaimData(preparedCredential);
+    const circuitClaimData = await this.newCircuitClaimData(
+      preparedCredential,
+      getCurveForCircuitId(proofReq.circuitId)
+    );
 
-    circuitClaimData.nonRevProof = toClaimNonRevStatus(preparedCredential.revStatus);
+    circuitClaimData.nonRevProof = toClaimNonRevStatus(
+      preparedCredential.revStatus,
+      getCurveForCircuitId(proofReq.circuitId)
+    );
 
     const circuitInputs = new AtomicQuerySigV2Inputs();
     circuitInputs.id = DID.idFromDID(identifier);
@@ -394,16 +430,25 @@ export class InputGenerator {
     params,
     circuitQueries
   }: InputContext): Promise<GenerateInputsResult> => {
-    const circuitClaimData = await this.newCircuitClaimData(preparedCredential);
+    const circuitClaimData = await this.newCircuitClaimData(
+      preparedCredential,
+      getCurveForCircuitId(proofReq.circuitId)
+    );
 
     const authInfo = await this.prepareAuthBJJCredential(identifier);
 
-    const authClaimData = await this.newCircuitClaimData({
-      credential: authInfo.credential,
-      credentialCoreClaim: authInfo.coreClaim
-    });
+    const authClaimData = await this.newCircuitClaimData(
+      {
+        credential: authInfo.credential,
+        credentialCoreClaim: authInfo.coreClaim
+      },
+      getCurveForCircuitId(proofReq.circuitId)
+    );
 
-    circuitClaimData.nonRevProof = toClaimNonRevStatus(preparedCredential.revStatus);
+    circuitClaimData.nonRevProof = toClaimNonRevStatus(
+      preparedCredential.revStatus,
+      getCurveForCircuitId(proofReq.circuitId)
+    );
 
     const circuitInputs = new AtomicQuerySigV2OnChainInputs();
     const id = DID.idFromDID(identifier);
@@ -446,7 +491,8 @@ export class InputGenerator {
 
     const signature = await this._identityWallet.signChallenge(
       params.challenge,
-      authInfo.credential
+      authInfo.credential,
+      getCurveForCircuitId(proofReq.circuitId)
     );
 
     circuitInputs.signature = signature;
@@ -464,9 +510,15 @@ export class InputGenerator {
     params,
     circuitQueries
   }: InputContext): Promise<GenerateInputsResult> => {
-    const circuitClaimData = await this.newCircuitClaimData(preparedCredential);
+    const circuitClaimData = await this.newCircuitClaimData(
+      preparedCredential,
+      getCurveForCircuitId(proofReq.circuitId)
+    );
 
-    circuitClaimData.nonRevProof = toClaimNonRevStatus(preparedCredential.revStatus);
+    circuitClaimData.nonRevProof = toClaimNonRevStatus(
+      preparedCredential.revStatus,
+      getCurveForCircuitId(proofReq.circuitId)
+    );
 
     const proofReqQuery = proofReq.query;
 
@@ -477,7 +529,8 @@ export class InputGenerator {
     let proofType: ProofType;
     switch (proofReqQuery.proofType) {
       case ProofType.BJJSignature:
-        proofType = ProofType.BJJSignature;
+      case ProofType.JJSignature:
+        proofType = proofReqQuery.proofType;
         break;
       case ProofType.Iden3SparseMerkleTreeProof:
         proofType = ProofType.Iden3SparseMerkleTreeProof;
@@ -509,6 +562,7 @@ export class InputGenerator {
     };
 
     const circuitInputs = new AtomicQueryV3Inputs({ mtLevel, mtLevelClaim });
+    circuitInputs.curve = getCurveForCircuitId(proofReq.circuitId);
     circuitInputs.id = DID.idFromDID(identifier);
     circuitInputs.claim = {
       issuerID: circuitClaimData?.issuerId,
@@ -552,9 +606,15 @@ export class InputGenerator {
   }: InputContext): Promise<GenerateInputsResult> => {
     const id = DID.idFromDID(identifier);
 
-    const circuitClaimData = await this.newCircuitClaimData(preparedCredential);
+    const circuitClaimData = await this.newCircuitClaimData(
+      preparedCredential,
+      getCurveForCircuitId(proofReq.circuitId)
+    );
 
-    circuitClaimData.nonRevProof = toClaimNonRevStatus(preparedCredential.revStatus);
+    circuitClaimData.nonRevProof = toClaimNonRevStatus(
+      preparedCredential.revStatus,
+      getCurveForCircuitId(proofReq.circuitId)
+    );
     let proofType: ProofType;
     const proofReqQuery = proofReq.query;
 
@@ -563,7 +623,8 @@ export class InputGenerator {
     }
     switch (proofReqQuery.proofType) {
       case ProofType.BJJSignature:
-        proofType = ProofType.BJJSignature;
+      case ProofType.JJSignature:
+        proofType = proofReqQuery.proofType;
         break;
       case ProofType.Iden3SparseMerkleTreeProof:
         proofType = ProofType.Iden3SparseMerkleTreeProof;
@@ -582,7 +643,7 @@ export class InputGenerator {
     const query = circuitQueries[0];
 
     const stateProof = await this._stateStorage.getGISTProof(id.bigInt());
-    const gistProof = toGISTProof(stateProof);
+    const gistProof = toGISTProof(stateProof, getCurveForCircuitId(proofReq.circuitId));
 
     const mtLevelsProofs: { proof?: Proof; levelKey: keyof CircuitSubversion }[] = [
       { proof: circuitClaimData.nonRevProof.proof, levelKey: 'mtLevel' },
@@ -605,6 +666,7 @@ export class InputGenerator {
     };
 
     const circuitInputs = new AtomicQueryV3OnChainInputs({ mtLevel, mtLevelClaim, mtLevelOnChain });
+    circuitInputs.curve = getCurveForCircuitId(proofReq.circuitId);
     circuitInputs.id = DID.idFromDID(identifier);
     circuitInputs.claim = {
       issuerID: circuitClaimData?.issuerId,
@@ -651,14 +713,18 @@ export class InputGenerator {
     if (circuitInputs.isBJJAuthEnabled === 1) {
       const authPrepared = await this.prepareAuthBJJCredential(identifier);
 
-      const authClaimData = await this.newCircuitClaimData({
-        credential: authPrepared.credential,
-        credentialCoreClaim: authPrepared.coreClaim
-      });
+      const authClaimData = await this.newCircuitClaimData(
+        {
+          credential: authPrepared.credential,
+          credentialCoreClaim: authPrepared.coreClaim
+        },
+        getCurveForCircuitId(proofReq.circuitId)
+      );
 
       const signature = await this._identityWallet.signChallenge(
         circuitInputs.challenge,
-        authPrepared.credential
+        authPrepared.credential,
+        getCurveForCircuitId(proofReq.circuitId)
       );
 
       circuitInputs.authClaim = authClaimData.claim;
@@ -688,26 +754,35 @@ export class InputGenerator {
       if (circuitId === CircuitId.LinkedMultiQuery10) {
         return { queryCount: 10, targetCircuitId: CircuitId.LinkedMultiQuery10 };
       }
+      // the count sits before the "V2" suffix, so these names are written out in full
+      const names =
+        circuitId === CircuitId.LinkedMultiQueryV2
+          ? ['linkedMultiQuery3V2', 'linkedMultiQuery5V2', CircuitId.LinkedMultiQueryV2]
+          : [
+              CircuitId.LinkedMultiQueryStable + '3',
+              CircuitId.LinkedMultiQueryStable + '5',
+              CircuitId.LinkedMultiQueryStable
+            ];
       if (circuitQueries.length <= 3) {
-        return {
-          queryCount: 3,
-          targetCircuitId: CircuitId.LinkedMultiQueryStable + '3'
-        };
+        return { queryCount: 3, targetCircuitId: names[0] };
       }
       if (circuitQueries.length <= 5) {
-        return {
-          queryCount: 5,
-          targetCircuitId: CircuitId.LinkedMultiQueryStable + '5'
-        };
+        return { queryCount: 5, targetCircuitId: names[1] };
       }
-      return { queryCount: 10, targetCircuitId: CircuitId.LinkedMultiQueryStable };
+      return { queryCount: 10, targetCircuitId: names[2] };
     };
 
     const { queryCount, targetCircuitId } = resolveQueryCount(circuitId);
 
-    const circuitClaimData = await this.newCircuitClaimData(preparedCredential);
+    const circuitClaimData = await this.newCircuitClaimData(
+      preparedCredential,
+      getCurveForCircuitId(proofReq.circuitId)
+    );
 
-    circuitClaimData.nonRevProof = toClaimNonRevStatus(preparedCredential.revStatus);
+    circuitClaimData.nonRevProof = toClaimNonRevStatus(
+      preparedCredential.revStatus,
+      getCurveForCircuitId(proofReq.circuitId)
+    );
     const circuitInputs = new LinkedMultiQueryInputs(queryCount);
     circuitInputs.linkNonce = params.linkNonce ?? 0n;
 
@@ -724,6 +799,17 @@ export class InputGenerator {
   };
 
   linkedMultiQuery10PrepareInputs = async (ctx: InputContext): Promise<GenerateInputsResult> =>
+    this.linkedMultiQueryPrepareInputs(ctx);
+
+  // V4 circuits take the same inputs as their V3 / V1 siblings; the curve lives in the artifacts
+  credentialAtomicQueryV4PrepareInputs = async (ctx: InputContext): Promise<GenerateInputsResult> =>
+    this.credentialAtomicQueryV3PrepareInputs(ctx);
+
+  credentialAtomicQueryV4OnChainPrepareInputs = async (
+    ctx: InputContext
+  ): Promise<GenerateInputsResult> => this.credentialAtomicQueryV3OnChainPrepareInputs(ctx);
+
+  linkedMultiQueryV2PrepareInputs = async (ctx: InputContext): Promise<GenerateInputsResult> =>
     this.linkedMultiQueryPrepareInputs(ctx);
 
   private transformV2QueryOperator(operator: number): number {

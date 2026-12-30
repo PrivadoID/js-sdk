@@ -1,3 +1,24 @@
+import { BLS12381, BN254, type Curve } from '../../circuits/curves';
+
+/**
+ * Resolves a persisted curve name to a Curve. Absent means BN254.
+ * Throws on an unknown name: that is corrupt metadata, not a BN254 tree.
+ *
+ * @param name - persisted Curve.name
+ * @returns the curve
+ */
+export const curveFromName = (name?: string): Curve => {
+  switch (name) {
+    case undefined:
+    case BN254.name:
+      return BN254;
+    case BLS12381.name:
+      return BLS12381;
+    default:
+      throw new Error(`unknown merkle tree curve ${name}`);
+  }
+};
+
 /**
  * Interface to store metadata about merkle tree
  *
@@ -8,6 +29,8 @@ export interface IdentityMerkleTreeMetaInformation {
   treeId: string;
   identifier: string;
   type: MerkleTreeType;
+  /** Curve.name of the tree's hash curve; absent means BN254 (metadata written before curves existed) */
+  curve?: string;
 }
 
 /**

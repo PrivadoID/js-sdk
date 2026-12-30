@@ -3,7 +3,7 @@ import { witnessBuilder } from './witness_calculator';
 import * as snarkjs from 'snarkjs';
 import * as ffjavascript from 'ffjavascript';
 import { CircuitLoadMode, ICircuitStorage } from '../../storage';
-import { CircuitId } from '../../circuits';
+import { CircuitId, getCurveForCircuitId } from '../../circuits';
 import { byteDecoder } from '../../utils';
 
 /**
@@ -32,13 +32,12 @@ export interface IZKProver {
 }
 
 /**
- *  NativeProver service responsible for zk generation and verification of groth16 algorithm with bn128 curve
+ *  NativeProver service responsible for zk generation and verification of groth16 algorithm; the curve (bn254 or bls12381) is selected by the circuit id
  * @public
  * @class NativeProver
  * @implements implements IZKProver interface
  */
 export class NativeProver implements IZKProver {
-  private static readonly curveName = 'bn128';
   constructor(private readonly _circuitStorage: ICircuitStorage) {}
 
   /**
@@ -49,6 +48,12 @@ export class NativeProver implements IZKProver {
    * @returns `Promise<ZKProof>`
    */
   async verify(zkp: ZKProof, circuitId: CircuitId): Promise<boolean> {
+    // Resolved outside the try on purpose: an unknown circuit id is a programming error, not a
+    // failed verification. Caught here it would report a valid proof as invalid, and defaulting
+    // to BN254 would hash a mistyped V4 id under the wrong curve - the exact silent failure the
+    // curve map exists to prevent.
+    const curve = getCurveForCircuitId(circuitId);
+
     try {
       const circuitData = await this._circuitStorage.loadCircuitData(circuitId, {
         mode: CircuitLoadMode.Verification
@@ -58,7 +63,11 @@ export class NativeProver implements IZKProver {
         throw new Error(`verification file doesn't exist for circuit ${circuitId}`);
       }
 
-      return verifyGroth16Proof(zkp, JSON.parse(byteDecoder.decode(circuitData.verificationKey)));
+      return verifyGroth16Proof(
+        zkp,
+        JSON.parse(byteDecoder.decode(circuitData.verificationKey)),
+        curve
+      );
     } catch (e) {
       // eslint-disable-next-line no-console
       console.log(e);
@@ -74,6 +83,7 @@ export class NativeProver implements IZKProver {
    * @returns `Promise<ZKProof>`
    */
   async generate(inputs: Uint8Array, circuitId: CircuitId): Promise<ZKProof> {
+    const curve = getCurveForCircuitId(circuitId);
     const circuitData = await this._circuitStorage.loadCircuitData(circuitId, {
       mode: CircuitLoadMode.Proving
     });
@@ -93,7 +103,7 @@ export class NativeProver implements IZKProver {
     const { proof, publicSignals } = await snarkjs.groth16.prove(circuitData.provingKey, wtnsBytes);
 
     // we need to terminate curve manually
-    await this.terminateCurve();
+    await this.terminateCurve(curve.snarkName);
 
     return {
       proof,
@@ -101,8 +111,8 @@ export class NativeProver implements IZKProver {
     };
   }
 
-  private async terminateCurve(): Promise<void> {
-    const curve = await ffjavascript.getCurveFromName(NativeProver.curveName);
+  private async terminateCurve(snarkName: string): Promise<void> {
+    const curve = await ffjavascript.getCurveFromName(snarkName);
     curve.terminate();
   }
 }

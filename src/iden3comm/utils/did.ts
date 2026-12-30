@@ -1,6 +1,6 @@
 import { SUPPORTED_PUBLIC_KEY_TYPES } from '../constants';
 import { DIDDocument, JsonWebKey, VerificationMethod } from 'did-resolver';
-import { secp256k1 as sec } from '@noble/curves/secp256k1';
+import { secp256k1 as sec } from '@noble/curves/secp256k1.js';
 
 import { KmsKeyType } from '../../kms';
 import {
@@ -11,7 +11,7 @@ import {
   hexToBytes
 } from '../../utils';
 import { PROTOCOL_CONSTANTS } from '..';
-import { p384 } from '@noble/curves/p384';
+import { p384 } from '@noble/curves/nist.js';
 import { BytesHelper } from '@iden3/js-iden3-core';
 
 const DIDAuthenticationSection = 'authentication';
@@ -69,10 +69,10 @@ export const extractPublicKeyBytes = (
     const x = xHex.includes('0x') ? BigInt(xHex) : BigInt(`0x${xHex}`);
     const y = yHex.includes('0x') ? BigInt(yHex) : BigInt(`0x${yHex}`);
     return {
-      publicKeyBytes: sec.ProjectivePoint.fromAffine({
+      publicKeyBytes: sec.Point.fromAffine({
         x,
         y
-      }).toRawBytes(false),
+      }).toBytes(false),
       kmsKeyType: KmsKeyType.Secp256k1
     };
   }

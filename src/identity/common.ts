@@ -1,4 +1,5 @@
-import { DID, Id, IdPosition, MerklizedRootPosition } from '@iden3/js-iden3-core';
+import { DID, IdPosition, MerklizedRootPosition } from '@iden3/js-iden3-core';
+import { BN254, coreCurveFor, type Curve } from '../circuits/curves';
 import { SchemaMetadata } from '../schema-processor';
 import { SubjectPosition } from '../verifiable';
 
@@ -44,11 +45,21 @@ export const defineMerklizedRootPosition = (
 /**
  * Returns profile DID based on did and profile nonce
  *
+ * The profile id is Poseidon(genesisId, nonce) over the identity's own curve: the V4 circuits
+ * recompute it with BLS12-381 Poseidon, so a BLS12-381 identity's profile must be derived the
+ * same way or `verifyCredentialSubjectProfile` cannot be satisfied. The default is BN254, so
+ * every profile derived before curves existed still resolves to exactly the same DID.
+ *
  * @param {DID} [did] - did from which profile will be derived
  * @param {number | string} [profileNonce] - profile nonce
+ * @param {Curve} [curve] - curve of the identity, BN254 by default
  * @returns {DID}
  */
-export const generateProfileDID = (did: DID, profileNonce?: number | string): DID => {
+export const generateProfileDID = (
+  did: DID,
+  profileNonce?: number | string,
+  curve: Curve = BN254
+): DID => {
   const id = DID.idFromDID(did);
 
   profileNonce = profileNonce ?? 0;
@@ -56,7 +67,7 @@ export const generateProfileDID = (did: DID, profileNonce?: number | string): DI
   if (!isBigInt(profileNonce)) {
     throw new Error('profile must be number or decimal string');
   }
-  const profile = Id.profileId(id, BigInt(profileNonce));
+  const profile = coreCurveFor(curve).profileId(id, BigInt(profileNonce));
   return DID.parseFromId(profile);
 };
 

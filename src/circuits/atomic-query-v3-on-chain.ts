@@ -12,8 +12,9 @@ import { BJJSignatureProof, CircuitError, GISTProof, Query, TreeState, ValueProo
 import { Hash, Proof, ZERO_HASH } from '@iden3/js-merkletree';
 import { byteDecoder, byteEncoder } from '../utils';
 import { ClaimWithSigAndMTPProof } from './atomic-query-v3';
-import { Signature } from '@iden3/js-crypto';
-import { ProofType } from '../verifiable';
+import { isSignatureProofType, ProofType } from '../verifiable';
+import { jubjubKeyApiForCurve, type JubjubSignature } from '../kms/key-providers/jubjub-curves';
+import { BN254, type Curve } from './curves';
 
 const zero = '0';
 
@@ -48,7 +49,7 @@ export class AtomicQueryV3OnChainInputs extends BaseConfig {
   authClaimNonRevMtp!: Proof;
   treeState!: TreeState;
   gistProof!: GISTProof;
-  signature!: Signature;
+  signature!: JubjubSignature;
   challenge!: bigint;
 
   query!: Query;
@@ -58,6 +59,8 @@ export class AtomicQueryV3OnChainInputs extends BaseConfig {
   verifierID?: Id;
   nullifierSessionID!: bigint;
   isBJJAuthEnabled!: number;
+  /** curve of the challenge and claim signatures, BN254 by default */
+  curve: Curve = BN254;
 
   validate(): void {
     if (!this.requestID) {
@@ -100,7 +103,7 @@ export class AtomicQueryV3OnChainInputs extends BaseConfig {
       }
     }
 
-    if (this.proofType === ProofType.BJJSignature) {
+    if (isSignatureProofType(this.proofType)) {
       if (!this.claim.signatureProof?.issuerAuthIncProof.proof) {
         throw new Error(CircuitError.EmptyIssuerAuthClaimProof);
       }
@@ -189,7 +192,7 @@ export class AtomicQueryV3OnChainInputs extends BaseConfig {
     }
 
     let treeState = this.claim.nonRevProof.treeState;
-    if (this.proofType === ProofType.BJJSignature && this.skipClaimRevocationCheck) {
+    if (isSignatureProofType(this.proofType) && this.skipClaimRevocationCheck) {
       treeState = this.claim.signatureProof?.issuerAuthNonRevProof.treeState;
     }
 
@@ -235,9 +238,11 @@ export class AtomicQueryV3OnChainInputs extends BaseConfig {
       s.userState = this.treeState.state?.bigInt().toString();
       s.authClaimIncMtp = prepareSiblingsStr(this.authClaimIncMtp, this.getMTLevel());
       s.authClaimNonRevMtp = prepareSiblingsStr(this.authClaimNonRevMtp, this.getMTLevel());
-      s.challengeSignatureR8x = this.signature.R8[0].toString();
-      s.challengeSignatureR8y = this.signature.R8[1].toString();
-      s.challengeSignatureS = this.signature.S.toString();
+      const [challengeSignatureR8x, challengeSignatureR8y, challengeSignatureS] =
+        jubjubKeyApiForCurve(this.curve).r8s(this.signature);
+      s.challengeSignatureR8x = challengeSignatureR8x.toString();
+      s.challengeSignatureR8y = challengeSignatureR8y.toString();
+      s.challengeSignatureS = challengeSignatureS.toString();
       s.gistMtp =
         this.gistProof && prepareSiblingsStr(this.gistProof.proof, this.getMTLevelOnChain());
       const nodeAuxAuth = getNodeAuxValue(this.authClaimNonRevMtp);
@@ -258,13 +263,15 @@ export class AtomicQueryV3OnChainInputs extends BaseConfig {
       s.isRevocationChecked = 0;
     }
 
-    if (this.proofType === ProofType.BJJSignature) {
+    if (isSignatureProofType(this.proofType)) {
       const sigProof = this.claim.signatureProof as BJJSignatureProof;
       s.proofType = '1';
 
-      s.issuerClaimSignatureR8x = sigProof.signature.R8[0].toString();
-      s.issuerClaimSignatureR8y = sigProof.signature.R8[1].toString();
-      s.issuerClaimSignatureS = sigProof.signature.S.toString();
+      const [issuerClaimSignatureR8x, issuerClaimSignatureR8y, issuerClaimSignatureS] =
+        jubjubKeyApiForCurve(this.curve).r8s(sigProof.signature);
+      s.issuerClaimSignatureR8x = issuerClaimSignatureR8x.toString();
+      s.issuerClaimSignatureR8y = issuerClaimSignatureR8y.toString();
+      s.issuerClaimSignatureS = issuerClaimSignatureS.toString();
       s.issuerAuthClaim = sigProof.issuerAuthClaim?.marshalJson();
       s.issuerAuthClaimMtp = prepareSiblingsStr(
         sigProof.issuerAuthIncProof.proof as Proof,
@@ -432,6 +439,13 @@ interface AtomicQueryV3OnChainCircuitInputs {
  * AtomicQueryV3OnChainPubSignals public inputs
  */
 export class AtomicQueryV3OnChainPubSignals extends BaseConfig implements IStateInfoPubSignals {
+  private readonly _curve: Curve;
+
+  constructor(opts?: { curve?: Curve }) {
+    super();
+    this._curve = opts?.curve ?? BN254;
+  }
+
   requestID!: bigint;
   userID!: Id;
   issuerID!: Id;
@@ -478,7 +492,7 @@ export class AtomicQueryV3OnChainPubSignals extends BaseConfig implements IState
     fieldIdx++;
 
     // - issuerState
-    this.issuerState = Hash.fromString(sVals[fieldIdx]);
+    this.issuerState = Hash.fromString(sVals[fieldIdx], this._curve);
     fieldIdx++;
 
     // - linkID
@@ -506,7 +520,7 @@ export class AtomicQueryV3OnChainPubSignals extends BaseConfig implements IState
     fieldIdx++;
 
     // - gistRoot
-    this.gistRoot = Hash.fromString(sVals[fieldIdx]);
+    this.gistRoot = Hash.fromString(sVals[fieldIdx], this._curve);
     fieldIdx++;
 
     // - issuerID
@@ -514,7 +528,7 @@ export class AtomicQueryV3OnChainPubSignals extends BaseConfig implements IState
     fieldIdx++;
 
     // - issuerClaimNonRevState
-    this.issuerClaimNonRevState = Hash.fromString(sVals[fieldIdx]);
+    this.issuerClaimNonRevState = Hash.fromString(sVals[fieldIdx], this._curve);
     fieldIdx++;
 
     //  - timestamp

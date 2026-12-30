@@ -1,4 +1,14 @@
-import { IKeyProvider, KMS, KmsKeyId, KmsKeyType } from '../kms';
+import {
+  IKeyProvider,
+  JubjubPublicKey,
+  JubjubSignature,
+  jubjubKeyApiForCurve,
+  KMS,
+  KmsKeyId,
+  KmsKeyType,
+  poseidonForCurve,
+  spongePoseidonForCurve
+} from '../kms';
 import {
   Blockchain,
   buildDIDType,
@@ -8,27 +18,25 @@ import {
   DID,
   DidMethod,
   getUnixTimestamp,
-  Id,
   NetworkId,
   SchemaHash
 } from '@iden3/js-iden3-core';
-import {
-  poseidon,
-  PublicKey,
-  sha256,
-  Signature,
-  Hex,
-  getRandomBytes,
-  Poseidon
-} from '@iden3/js-crypto';
+import { Hex, getRandomBytes } from '@iden3/js-crypto';
+import { sha256 } from '@noble/hashes/sha2.js';
 import { Hash, hashElems, ZERO_HASH } from '@iden3/js-merkletree';
 import { generateProfileDID, subjectPositionIndex } from './common';
 import * as uuid from 'uuid';
 import { JSONSchema, JsonSchemaValidator, cacheLoader } from '../schema-processor';
-import { IDataStorage, MerkleTreeType, Profile, UserStateTransitionInfo } from '../storage';
+import {
+  curveFromName,
+  IDataStorage,
+  MerkleTreeType,
+  Profile,
+  UserStateTransitionInfo
+} from '../storage';
 import {
   VerifiableConstants,
-  BJJSignatureProof2021,
+  newSignatureProof,
   MerklizedRootPosition,
   SubjectPosition,
   W3CCredential,
@@ -49,7 +57,15 @@ import {
   pushHashesToRHS,
   TreesModel
 } from '../credentials';
-import { CircuitId, StateTransitionInputs, TreeState } from '../circuits';
+import {
+  BLS12381,
+  BN254,
+  CircuitId,
+  coreCurveFor,
+  type Curve,
+  StateTransitionInputs,
+  TreeState
+} from '../circuits';
 import { buildDIDFromEthPubKey, byteEncoder, isEthereumIdentity } from '../utils';
 import { Options } from '@iden3/js-jsonld-merklization';
 import { Signer, TransactionReceipt } from 'ethers';
@@ -70,6 +86,7 @@ import {
  * DID creation options
  * seed - seed to generate BJJ key pair
  * revocationOpts -
+ * curve - curve the identity's key, merkle trees and state hash over, BN254 by default
 
  * @type IdentityCreationOptions
  */
@@ -77,6 +94,7 @@ export type IdentityCreationOptions = {
   method?: string;
   blockchain?: string;
   networkId?: string;
+  curve?: Curve;
 } & AuthBJJCredentialCreationOptions;
 
 /**
@@ -307,9 +325,10 @@ export interface IIdentityWallet {
    *
    * @param {Uint8Array} payload
    * @param {W3CCredential} credential - Auth BJJ Credential
-   * @returns `Promise<Signature>`-  the signature object with R8 and S params
+   * @param {Curve} [curve] - curve the payload is hashed over, BN254 by default
+   * @returns `Promise<JubjubSignature>` - the curve's signature object
    */
-  sign(payload: Uint8Array, credential: W3CCredential): Promise<Signature>;
+  sign(payload: Uint8Array, credential: W3CCredential, curve?: Curve): Promise<JubjubSignature>;
 
   /**
    * Signs a big integer with an Auth BJJ Credential that identifies a key for signing.
@@ -317,9 +336,14 @@ export interface IIdentityWallet {
    *
    * @param {bigint} payload - big number in Field
    * @param {W3CCredential} credential - Auth BJJ credential
-   * @returns `Promise<Signature>` - the signature object with R8 and S params
+   * @param {Curve} [curve] - curve the credential's key lives on, BN254 by default
+   * @returns `Promise<JubjubSignature>` - the curve's signature object
    */
-  signChallenge(payload: bigint, credential: W3CCredential): Promise<Signature>;
+  signChallenge(
+    payload: bigint,
+    credential: W3CCredential,
+    curve?: Curve
+  ): Promise<JubjubSignature>;
 
   /**
    *
@@ -587,19 +611,19 @@ export class IdentityWallet implements IIdentityWallet {
 
   private async createAuthCoreClaim(
     revNonce: number,
-    seed: Uint8Array
-  ): Promise<{ authClaim: Claim; pubKey: PublicKey }> {
-    const keyId = await this._kms.createKeyFromSeed(KmsKeyType.BabyJubJub, seed);
+    seed: Uint8Array,
+    curve: Curve = BN254
+  ): Promise<{ authClaim: Claim; pubKey: JubjubPublicKey }> {
+    const keyApi = jubjubKeyApiForCurve(curve);
+    const keyId = await this._kms.createKeyFromSeed(keyApi.keyType, seed);
     const pubKeyHex = await this._kms.publicKey(keyId);
-    const pubKey = PublicKey.newFromHex(pubKeyHex);
+    const pubKey = keyApi.publicKeyFromHex(pubKeyHex);
+    const [x, y] = keyApi.xy(pubKey);
 
     const schemaHash = SchemaHash.authSchemaHash;
 
-    const authClaim = Claim.newClaim(
-      schemaHash,
-      ClaimOptions.withIndexDataInts(pubKey.p[0], pubKey.p[1]),
-      ClaimOptions.withRevocationNonce(BigInt(0))
-    );
+    const authClaim = Claim.newClaim(schemaHash, ClaimOptions.withRevocationNonce(BigInt(0)));
+    coreCurveFor(curve).setIndexDataInts(authClaim, x, y);
     authClaim.setRevocationNonce(BigInt(revNonce));
 
     return { authClaim, pubKey };
@@ -607,20 +631,22 @@ export class IdentityWallet implements IIdentityWallet {
 
   private async createAuthBJJCredential(
     did: DID,
-    pubKey: PublicKey,
+    pubKey: JubjubPublicKey,
     authClaim: Claim,
     currentState: Hash,
-    revocationOpts: { id: string; type: CredentialStatusType }
+    revocationOpts: { id: string; type: CredentialStatusType },
+    curve: Curve = BN254
   ): Promise<W3CCredential> {
     const authData = authClaim.getExpirationDate();
     const expiration = authData ? getUnixTimestamp(authData) : 0;
+    const [x, y] = jubjubKeyApiForCurve(curve).xy(pubKey);
 
     const request: CredentialRequest = {
       credentialSchema: VerifiableConstants.AUTH.AUTH_BJJ_CREDENTIAL_SCHEMA_JSON_URL,
       type: VerifiableConstants.AUTH.AUTH_BJJ_CREDENTIAL_TYPE,
       credentialSubject: {
-        x: pubKey.p[0].toString(),
-        y: pubKey.p[1].toString()
+        x: x.toString(),
+        y: y.toString()
       },
       subjectPosition: subjectPositionIndex(authClaim.getIdPosition()),
       version: 0,
@@ -659,31 +685,42 @@ export class IdentityWallet implements IIdentityWallet {
   ): Promise<{ did: DID; credential: W3CCredential }> {
     const tmpIdentifier = opts.seed ? uuid.v5(Hex.encode(sha256(opts.seed)), uuid.NIL) : uuid.v4();
     opts.seed = opts.seed ?? getRandomBytes(32);
+    const curve = opts.curve ?? BN254;
 
-    await this._storage.mt.createIdentityMerkleTrees(tmpIdentifier);
-
-    const revNonce = opts.revocationOpts.nonce ?? 0;
-
-    const { authClaim, pubKey } = await this.createAuthCoreClaim(revNonce, opts.seed);
-
-    const { hi, hv } = authClaim.hiHv();
-    await this._storage.mt.addToMerkleTree(tmpIdentifier, MerkleTreeType.Claims, hi, hv);
+    await this._storage.mt.createIdentityMerkleTrees(tmpIdentifier, curve);
 
     const claimsTree = await this._storage.mt.getMerkleTreeByIdentifierAndType(
       tmpIdentifier,
       MerkleTreeType.Claims
     );
 
+    // `IMerkleTreeStorage.createIdentityMerkleTrees` takes the curve as an optional argument, so a
+    // storage implementation written before curves existed compiles unchanged and silently ignores
+    // it. Without this check the genesis state would mix a BN254 claims root into a BLS12-381
+    // state hash, producing an unusable identity and no error.
+    if (claimsTree.curve.name !== curve.name) {
+      throw new Error(
+        `merkle tree storage ignored the requested curve: identity asked for ${curve.name} but the claims tree hashes in ${claimsTree.curve.name}`
+      );
+    }
+
+    const revNonce = opts.revocationOpts.nonce ?? 0;
+
+    const { authClaim, pubKey } = await this.createAuthCoreClaim(revNonce, opts.seed, curve);
+
+    const { hi, hv } = coreCurveFor(curve).hiHv(authClaim);
+    await this._storage.mt.addToMerkleTree(tmpIdentifier, MerkleTreeType.Claims, hi, hv);
+
     const ctr = await claimsTree.root();
 
-    const currentState = hashElems([ctr.bigInt(), ZERO_HASH.bigInt(), ZERO_HASH.bigInt()]);
+    const currentState = hashElems([ctr.bigInt(), ZERO_HASH.bigInt(), ZERO_HASH.bigInt()], curve);
 
     const didType = buildDIDType(
       opts.method || DidMethod.Iden3,
       opts.blockchain || Blockchain.Polygon,
       opts.networkId || NetworkId.Amoy
     );
-    const identifier = Id.idGenesisFromIdenState(didType, currentState.bigInt());
+    const identifier = coreCurveFor(curve).idGenesisFromIdenState(didType, currentState.bigInt());
     const did = DID.parseFromId(identifier);
 
     await this._storage.mt.bindMerkleTreeToNewIdentifier(tmpIdentifier, did.string());
@@ -705,14 +742,16 @@ export class IdentityWallet implements IIdentityWallet {
       });
     }
 
+    const [pubKeyX, pubKeyY] = jubjubKeyApiForCurve(curve).xy(pubKey);
+
     // check whether we have auth credential, if not - create a new one
     const credentials = await this._credentialWallet.findByQuery({
       credentialSubject: {
         x: {
-          $eq: pubKey.p[0].toString()
+          $eq: pubKeyX.toString()
         },
         y: {
-          $eq: pubKey.p[1].toString()
+          $eq: pubKeyY.toString()
         }
       },
       allowedIssuers: [did.string()]
@@ -741,10 +780,11 @@ export class IdentityWallet implements IIdentityWallet {
       pubKey,
       authClaim,
       currentState,
-      opts.revocationOpts
+      opts.revocationOpts,
+      curve
     );
 
-    const index = authClaim.hIndex();
+    const index = hi;
     const { proof } = await claimsTree.generateProof(index, ctr);
 
     const mtpProof: Iden3SparseMerkleTreeProof = new Iden3SparseMerkleTreeProof({
@@ -807,7 +847,9 @@ export class IdentityWallet implements IIdentityWallet {
     const pubKeyHexEth = (await this._kms.publicKey(keyIdEth)).slice(2); // 04 + x + y (uncompressed key)
     const did = buildDIDFromEthPubKey(didType, pubKeyHexEth);
 
-    await this._storage.mt.createIdentityMerkleTrees(did.string());
+    // the DID itself comes from the secp256k1 key, but the trees and every state hashed
+    // from them follow the requested curve, as they do for a Jubjub identity
+    await this._storage.mt.createIdentityMerkleTrees(did.string(), opts.curve ?? BN254);
 
     await this._storage.identity.saveIdentity({
       did: did.string(),
@@ -857,7 +899,19 @@ export class IdentityWallet implements IIdentityWallet {
     verifier: string,
     tagsOrOptions?: string[] | CreateProfileOptions
   ): Promise<DID> {
-    const profileDID = generateProfileDID(did, nonce);
+    // The profile id has to be hashed on the identity's own curve, because that is where the
+    // circuits recompute it, and the identity's trees are what record that curve. A DID this
+    // wallet does not hold has no trees of its own: it stays BN254, as it was before curves
+    // existed, and it cannot be proven with here anyway.
+    let curve = BN254;
+    if (await this._storage.identity.getIdentity(did.string())) {
+      const claimsTree = await this._storage.mt.getMerkleTreeByIdentifierAndType(
+        did.string(),
+        MerkleTreeType.Claims
+      );
+      curve = curveFromName(claimsTree.curve.name);
+    }
+    const profileDID = generateProfileDID(did, nonce, curve);
     const isArray = Array.isArray(tagsOrOptions);
     const tags = isArray ? tagsOrOptions : tagsOrOptions?.tags;
     const metadata = !isArray ? tagsOrOptions?.metadata : undefined;
@@ -965,11 +1019,15 @@ export class IdentityWallet implements IIdentityWallet {
       didStr,
       MerkleTreeType.Roots
     );
-    const state = hashElems([
-      (await claimsTree.root()).bigInt(),
-      (await revocationTree.root()).bigInt(),
-      (await rootsTree.root()).bigInt()
-    ]);
+    // the trees record the curve they hash in; a tree created before curves existed is BN254
+    const state = hashElems(
+      [
+        (await claimsTree.root()).bigInt(),
+        (await revocationTree.root()).bigInt(),
+        (await rootsTree.root()).bigInt()
+      ],
+      claimsTree.curve
+    );
 
     return {
       state,
@@ -1005,8 +1063,10 @@ export class IdentityWallet implements IIdentityWallet {
     const claimsRoot = await treesModel.claimsTree.root();
     const rootOfRoots = await treesModel.rootsTree.root();
     const revocationRoot = await treesModel.revocationTree.root();
+    // the claim is hashed in the field its tree hashes in
+    const { hi } = coreCurveFor(curveFromName(claimsTree.curve.name)).hiHv(coreClaim);
     const { proof } = await claimsTree.generateProof(
-      coreClaim.hIndex(),
+      hi,
       treeState ? treeState.claimsRoot : claimsRoot
     );
 
@@ -1066,22 +1126,32 @@ export class IdentityWallet implements IIdentityWallet {
   }
 
   /** {@inheritDoc IIdentityWallet.sign} */
-  async sign(message: Uint8Array, credential: W3CCredential): Promise<Signature> {
-    const keyKMSId = getKMSIdByAuthCredential(credential);
-    const payload = poseidon.hashBytes(message);
+  async sign(
+    message: Uint8Array,
+    credential: W3CCredential,
+    curve: Curve = BN254
+  ): Promise<JubjubSignature> {
+    const keyApi = jubjubKeyApiForCurve(curve);
+    const keyKMSId = getKMSIdByAuthCredential(credential, curve);
+    const payload = spongePoseidonForCurve(curve).hashBytes(message);
 
     const signature = await this._kms.sign(keyKMSId, BytesHelper.intToBytes(payload));
 
-    return Signature.newFromCompressed(signature);
+    return keyApi.signatureFromCompressed(signature);
   }
 
   /** {@inheritDoc IIdentityWallet.signChallenge} */
-  async signChallenge(challenge: bigint, credential: W3CCredential): Promise<Signature> {
-    const keyKMSId = getKMSIdByAuthCredential(credential);
+  async signChallenge(
+    challenge: bigint,
+    credential: W3CCredential,
+    curve: Curve = BN254
+  ): Promise<JubjubSignature> {
+    const keyApi = jubjubKeyApiForCurve(curve);
+    const keyKMSId = getKMSIdByAuthCredential(credential, curve);
 
     const signature = await this._kms.sign(keyKMSId, BytesHelper.intToBytes(challenge));
 
-    return Signature.newFromCompressed(signature);
+    return keyApi.signatureFromCompressed(signature);
   }
 
   /** {@inheritDoc IIdentityWallet.issueCredential} */
@@ -1129,22 +1199,25 @@ export class IdentityWallet implements IIdentityWallet {
       issuerDID
     );
 
+    // the issuer's trees record the curve they hash in; absent curve metadata means BN254
+    const issuerCurve = curveFromName(issuerRoots.claimsTree.curve.name);
+
     const coreClaimOpts: CoreClaimCreationOptions = {
       revNonce: req.revocationOpts.nonce,
       subjectPosition: req.subjectPosition,
       merklizedRootPosition: req.merklizedRootPosition ?? MerklizedRootPosition.None,
       updatable: false,
       version: 0,
-      merklizeOpts: { ...opts, documentLoader: loader }
+      merklizeOpts: { ...opts, documentLoader: loader },
+      curve: issuerCurve
     };
 
     const coreClaim = await credential.toCoreClaim(coreClaimOpts);
 
-    const { hi, hv } = coreClaim.hiHv();
+    const { hi, hv } = coreCurveFor(issuerCurve).hiHv(coreClaim);
+    const coreClaimHash = poseidonForCurve(issuerCurve).hash([hi, hv]);
 
-    const coreClaimHash = poseidon.hash([hi, hv]);
-
-    const signature = await this.signChallenge(coreClaimHash, issuerAuthBJJCredential);
+    const signature = await this.signChallenge(coreClaimHash, issuerAuthBJJCredential, issuerCurve);
 
     if (!issuerAuthBJJCredential.proof) {
       throw new Error(
@@ -1159,7 +1232,9 @@ export class IdentityWallet implements IIdentityWallet {
       );
     }
 
-    const sigProof = new BJJSignatureProof2021({
+    // the suite's type is what tells a reader which curve the signature is on, so the
+    // issuer's curve picks the suite: JJSignature2026 on BLS12-381, BJJSignature2021 on BN254
+    const sigProof = newSignatureProof(issuerCurve, {
       issuerData: {
         id: issuerDID,
         state: mtpAuthBJJProof.issuerData.state,
@@ -1232,6 +1307,7 @@ export class IdentityWallet implements IIdentityWallet {
     issuerDID: DID
   ): Promise<Iden3ProofCreationResult> {
     const oldIssuerTree = await this.getDIDTreeModel(issuerDID);
+    const issuerCurve = curveFromName(oldIssuerTree.claimsTree.curve.name);
     let claimsRoot = await oldIssuerTree.claimsTree.root();
     let rootOfRoots = await oldIssuerTree.rootsTree.root();
     let revocationRoot = await oldIssuerTree.revocationTree.root();
@@ -1245,19 +1321,15 @@ export class IdentityWallet implements IIdentityWallet {
     for (let index = 0; index < credentials.length; index++) {
       const credential = credentials[index];
 
-      // credential must have a bjj signature proof
-      const coreClaim = credential.getCoreClaimFromProof(ProofType.BJJSignature);
+      // credential must have a claim signature proof, on either curve
+      const coreClaim = credential.getSignatureProof()?.coreClaim;
 
       if (!coreClaim) {
         throw new Error(VerifiableConstants.ERRORS.ID_WALLET_CORE_CLAIM_REQUIRED_IN_SIG_PROOF);
       }
 
-      await this._storage.mt.addToMerkleTree(
-        issuerDID.string(),
-        MerkleTreeType.Claims,
-        coreClaim.hIndex(),
-        coreClaim.hValue()
-      );
+      const { hi, hv } = coreCurveFor(issuerCurve).hiHv(coreClaim);
+      await this._storage.mt.addToMerkleTree(issuerDID.string(), MerkleTreeType.Claims, hi, hv);
     }
 
     const newIssuerTreeState = await this.getDIDTreeModel(issuerDID);
@@ -1303,8 +1375,7 @@ export class IdentityWallet implements IIdentityWallet {
       // credential must have a bjj signature proof
 
       const coreClaim =
-        credential.getCoreClaimFromProof(ProofType.BJJSignature) ||
-        (await credential.toCoreClaim(opts));
+        credential.getSignatureProof()?.coreClaim || (await credential.toCoreClaim(opts));
 
       if (!coreClaim) {
         throw new Error(VerifiableConstants.ERRORS.ID_WALLET_CORE_CLAIM_REQUIRED_IN_SIG_PROOF);
@@ -1403,7 +1474,7 @@ export class IdentityWallet implements IIdentityWallet {
   }
 
   public async getCoreClaimFromCredential(credential: W3CCredential): Promise<Claim> {
-    const coreClaimFromSigProof = credential.getCoreClaimFromProof(ProofType.BJJSignature);
+    const coreClaimFromSigProof = credential.getSignatureProof()?.coreClaim;
 
     const coreClaimFromMtpProof = credential.getCoreClaimFromProof(
       ProofType.Iden3SparseMerkleTreeProof
@@ -1493,13 +1564,23 @@ export class IdentityWallet implements IIdentityWallet {
       if (!prover) {
         throw new Error(VerifiableConstants.ERRORS.ID_WALLET_PROVER_IS_REQUIRED);
       }
+      // the identity has one curve, and its trees record it: the challenge is hashed and signed
+      // there, and the circuit that checks both is compiled over it
+      const curve = curveFromName(newTreeModel.claimsTree.curve.name);
+      const circuitId =
+        curve.name === BLS12381.name ? CircuitId.StateTransitionV4 : CircuitId.StateTransition;
+
       // generate the proof
       const authInfo = await this._inputsGenerator.prepareAuthBJJCredential(did, oldTreeState);
-      const challenge = Poseidon.hash([oldTreeState.state.bigInt(), newTreeState.state.bigInt()]);
+      const challenge = poseidonForCurve(curve).hash([
+        oldTreeState.state.bigInt(),
+        newTreeState.state.bigInt()
+      ]);
 
-      const signature = await this.signChallenge(challenge, authInfo.credential);
+      const signature = await this.signChallenge(challenge, authInfo.credential, curve);
 
       const circuitInputs = new StateTransitionInputs();
+      circuitInputs.curve = curve;
       circuitInputs.id = userId;
 
       circuitInputs.signature = signature;
@@ -1523,7 +1604,7 @@ export class IdentityWallet implements IIdentityWallet {
 
       const inputs = circuitInputs.inputsMarshal();
 
-      proof = await prover.generate(inputs, CircuitId.StateTransition);
+      proof = await prover.generate(inputs, circuitId);
 
       txId = await this._storage.states.publishState(proof, ethSigner);
     } else {
@@ -1554,9 +1635,15 @@ export class IdentityWallet implements IIdentityWallet {
       type
     }: { nonce: number; seed: Uint8Array; id: string; type: CredentialStatusType }
   ): Promise<W3CCredential> {
-    const { authClaim, pubKey } = await this.createAuthCoreClaim(nonce, seed);
+    // the identity's trees record the curve they hash in; absent curve metadata means BN254
+    const curve = curveFromName(
+      (await this._storage.mt.getMerkleTreeByIdentifierAndType(did.string(), MerkleTreeType.Claims))
+        .curve.name
+    );
 
-    const { hi, hv } = authClaim.hiHv();
+    const { authClaim, pubKey } = await this.createAuthCoreClaim(nonce, seed, curve);
+
+    const { hi, hv } = coreCurveFor(curve).hiHv(authClaim);
     await this._storage.mt.addToMerkleTree(did.string(), MerkleTreeType.Claims, hi, hv);
 
     // Calculate current state after adding credential to merkle tree
@@ -1564,16 +1651,26 @@ export class IdentityWallet implements IIdentityWallet {
       did.string(),
       MerkleTreeType.Claims
     );
-    const currentState = hashElems([
-      (await claimsTree.root()).bigInt(),
-      oldTreeState.revocationRoot.bigInt(),
-      oldTreeState.rootOfRoots.bigInt()
-    ]);
+    const currentState = hashElems(
+      [
+        (await claimsTree.root()).bigInt(),
+        oldTreeState.revocationRoot.bigInt(),
+        oldTreeState.rootOfRoots.bigInt()
+      ],
+      curve
+    );
 
-    return this.createAuthBJJCredential(did, pubKey, authClaim, currentState, {
-      id,
-      type
-    });
+    return this.createAuthBJJCredential(
+      did,
+      pubKey,
+      authClaim,
+      currentState,
+      {
+        id,
+        type
+      },
+      curve
+    );
   }
 
   /** {@inheritdoc IIdentityWallet.addBJJAuthCredential} */
