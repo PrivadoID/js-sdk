@@ -496,6 +496,7 @@ export class PubSignalsVerifier {
       const values = queryMeta?.values ?? [];
       const valArrSize = values.length;
 
+      // the query hash must be computed in the field the circuit was compiled over
       const queryHash = calculateQueryHashV3(
         values,
         schemaHash,
@@ -507,7 +508,6 @@ export class PubSignalsVerifier {
         0,
         0,
         0,
-        // the query hash must be computed in the field the circuit was compiled over
         curve
       );
       request.push({ queryHash, queryMeta });

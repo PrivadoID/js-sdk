@@ -79,12 +79,18 @@ export const JUBJUB_BLS12381: JubjubKeyApi = {
 };
 
 /**
- * The Poseidon class of a curve. Deliberately typed as the BN254 class: the
- * BLS12-381 one is a strict superset (it also has `hashEx`, `hashWithState`
- * and `hashWithStateEx`), so this type exposes only the statics both curves
- * implement and no call site can come to depend on a BLS12-381-only method.
+ * The Poseidon statics a curve is guaranteed to have.
+ *
+ * `hash` is the only one both curves implement. The BN254 Poseidon also carries
+ * the byte sponge (`hashBytes`, `hashBytesX`, `spongeHashX`); the BLS12-381 one
+ * carries `hashEx`, `hashWithState` and `hashWithStateEx` instead, having lost
+ * the sponge in iden3/js-crypto#30. `hashBytes` is therefore optional here, so a
+ * call site that wants it has to say what happens on a curve without one.
  */
-export type CurvePoseidon = typeof bn254.Poseidon;
+export type CurvePoseidon = {
+  hash: (typeof bn254.Poseidon)['hash'];
+  hashBytes?: (typeof bn254.Poseidon)['hashBytes'];
+};
 
 /**
  * Selects the Poseidon implementation of a curve.
@@ -95,6 +101,31 @@ export type CurvePoseidon = typeof bn254.Poseidon;
 export const poseidonForCurve = (curve: Curve = BN254): CurvePoseidon =>
   // compare by name, never by identity: bundles hold private copies of the Curve class
   curve.name === BLS12381.name ? bls12381.Poseidon : bn254.Poseidon;
+
+/**
+ * The Poseidon of a curve, proven to carry the byte sponge.
+ *
+ * Use this instead of `poseidonForCurve` wherever `hashBytes` is needed. On
+ * BLS12-381 there is no byte sponge, so how a message folds into that curve's
+ * field has no agreed definition yet and this throws rather than guess one.
+ *
+ * Hashing a *field element* array needs none of this: the query hash builds its
+ * sponge out of `hash`, which every curve has. See `proof/verifiers/query-hash`.
+ *
+ * @param curve - the curve, BN254 by default
+ * @returns the curve's Poseidon, byte sponge included
+ * @throws if the curve's Poseidon has no byte sponge
+ */
+export const spongePoseidonForCurve = (curve: Curve = BN254): typeof bn254.Poseidon => {
+  const poseidon = poseidonForCurve(curve);
+  if (!poseidon.hashBytes) {
+    throw new Error(
+      `${curve.name} has no Poseidon byte sponge, dropped by iden3/js-crypto#30, so a message ` +
+        `cannot be hashed into its field`
+    );
+  }
+  return poseidon as typeof bn254.Poseidon;
+};
 
 /**
  * Selects the Jubjub key adapter of a curve.

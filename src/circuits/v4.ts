@@ -150,8 +150,8 @@ export class StateTransitionV4PubSignals extends StateTransitionPubSignals {
  * of the V4 family, but nothing `LinkedMultiQueryInputs` marshals is curve-dependent: it
  * emits claim slots, merkle paths, operators and values, with no Poseidon hash, no
  * signature and no field range check. The curve-dependent part of this circuit, the query
- * hash, is computed outside these classes by `calculateQueryHashV3`, which takes a curve of
- * its own. The subclass exists so the V4 family has a name for the circuit, and to record
+ * hash, is computed outside these classes by `calculateQueryHashV3`, which takes the curve
+ * to work in. The subclass exists so the V4 family has a name for the circuit, and to record
  * that the absence of a `curve` field here is a finding and not an oversight.
  *
  * @public

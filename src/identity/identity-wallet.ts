@@ -6,7 +6,8 @@ import {
   KMS,
   KmsKeyId,
   KmsKeyType,
-  poseidonForCurve
+  poseidonForCurve,
+  spongePoseidonForCurve
 } from '../kms';
 import {
   Blockchain,
@@ -1132,7 +1133,7 @@ export class IdentityWallet implements IIdentityWallet {
   ): Promise<JubjubSignature> {
     const keyApi = jubjubKeyApiForCurve(curve);
     const keyKMSId = getKMSIdByAuthCredential(credential, curve);
-    const payload = poseidonForCurve(curve).hashBytes(message);
+    const payload = spongePoseidonForCurve(curve).hashBytes(message);
 
     const signature = await this._kms.sign(keyKMSId, BytesHelper.intToBytes(payload));
 
