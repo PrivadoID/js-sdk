@@ -204,6 +204,21 @@ export async function validateOperators(cq: QueryMetadata, outputs: ClaimOutputs
   }
 }
 
+/**
+ * Checks that the value array size of the proof equals the number of values in the query.
+ * Only for circuits that expose the size as a public signal (AtomicQueryV3).
+ *
+ * @param {QueryMetadata} cq - query metadata
+ * @param {number} valueArraySize - value array size from the public signals of the proof
+ */
+export function validateValueArraySize(cq: QueryMetadata, valueArraySize: number) {
+  if (valueArraySize !== cq.values.length) {
+    throw new Error(
+      `value array size that was used is not equal to requested in query, expected ${cq.values.length}, got ${valueArraySize}`
+    );
+  }
+}
+
 export async function validateDisclosureV2Circuit(
   cq: QueryMetadata,
   outputs: ClaimOutputs,
