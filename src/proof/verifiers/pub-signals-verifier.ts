@@ -22,6 +22,7 @@ import {
   validateDisclosureV2Circuit,
   validateEmptyCredentialSubjectV2Circuit,
   validateOperators,
+  validateValueArraySize,
   verifyFieldValueInclusionV2,
   validateDisclosureNativeSDSupport,
   validateEmptyCredentialSubjectNoopNativeSupport,
@@ -230,7 +231,7 @@ export class PubSignalsVerifier {
       timestamp: v3PubSignals.timestamp,
       merklized: v3PubSignals.merklized,
       claimPathKey: v3PubSignals.claimPathKey,
-      valueArraySize: v3PubSignals.getValueArrSize(),
+      valueArraySize: v3PubSignals.valueArraySize,
       operatorOutput: v3PubSignals.operatorOutput,
       isRevocationChecked: v3PubSignals.isRevocationChecked
     };
@@ -297,6 +298,7 @@ export class PubSignalsVerifier {
     } else {
       try {
         await validateOperators(queryMetadata, outs);
+        validateValueArraySize(queryMetadata, outs.valueArraySize);
       } catch (e) {
         throw new Error(`failed to validate operators: ${(e as Error).message}`);
       }
